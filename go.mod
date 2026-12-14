@@ -1,6 +1,6 @@
 module github.com/steadyspacecorp/openroutines
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/landlock-lsm/go-landlock v0.11.2
