@@ -3,3 +3,4 @@ dist/
 
 # `make build` output; the rest of bin/ is tracked development scripts
 /bin/openroutines
+/bin/openroutines-harness

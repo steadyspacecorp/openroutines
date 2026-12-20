@@ -1,8 +1,8 @@
 package runner
 
 import (
-	"encoding/json"
 	"github.com/steadyspacecorp/openroutines/internal/config"
+	"github.com/steadyspacecorp/openroutines/internal/harness/contract"
 	"github.com/steadyspacecorp/openroutines/internal/routine"
 	"io/fs"
 	"os"
@@ -11,60 +11,75 @@ import (
 	"testing"
 )
 
-func genDef(t *testing.T, attempt Attempt, fm ...routine.Frontmatter) string {
+func specFor(t *testing.T, agent *config.Agent, attempt Attempt, fm routine.Frontmatter, skills ...contract.Skill) contract.Spec {
 	t.Helper()
-	ws := t.TempDir()
-	agent := &config.Agent{Name: "a", Instructions: "d"}
-	front := routine.Frontmatter{Skills: []string{"s1"}}
-	if len(fm) > 0 {
-		front = fm[0]
+	if agent == nil {
+		agent = &config.Agent{Name: "a", Instructions: "d"}
 	}
-	r := &routine.Routine{Name: "x", Frontmatter: front}
-	if err := writeAgentDefinition(ws, agent, r, nil, attempt); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "routine.md"))
+	r := &routine.Routine{Name: "x", Frontmatter: fm, Body: "do the work"}
+	spec, err := buildSpec(agent, r, "anthropic/claude", skills, attempt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(raw)
+	return spec
 }
 
-func TestReadOnlyDefinitionDeniesActingAndMutationTools(t *testing.T) {
-	def := genDef(t, Attempt{ReadOnly: true})
-	for _, want := range []string{"\"*\": deny", "read: allow", "glob: allow", "grep: allow", "webfetch: deny", "websearch: deny"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("read-only definition missing %q:\n%s", want, def)
-		}
+func TestSpecGrantsNothingByDefault(t *testing.T) {
+	spec := specFor(t, nil, Attempt{RunID: "run_t"}, routine.Frontmatter{})
+	if g := spec.Grants; g.ReadOnly || g.Webfetch || g.Websearch || len(g.Skills) != 0 || len(g.MCP) != 0 {
+		t.Fatalf("a routine that declares nothing was granted something: %+v", g)
+	}
+	if spec.Model != "anthropic/claude" || spec.Prompt != "do the work" || !strings.Contains(spec.System, "You are a") {
+		t.Fatalf("spec = %+v", spec)
 	}
 }
 
-func TestRunDefinitionAllowsActing(t *testing.T) {
-	def := genDef(t, Attempt{RunID: "run_t"})
-	if strings.Contains(def, "bash: deny") {
-		t.Fatalf("run definition wrongly denies acting:\n%s", def)
+func TestSpecCarriesFrontmatterGrants(t *testing.T) {
+	fm := routine.Frontmatter{Webfetch: true, Websearch: true, Effort: "high"}
+	spec := specFor(t, nil, Attempt{RunID: "run_t"}, fm, contract.Skill{Name: "s1", Description: "a skill"})
+	if g := spec.Grants; !g.Webfetch || !g.Websearch || len(g.Skills) != 1 || g.Skills[0].Name != "s1" {
+		t.Fatalf("grants = %+v", g)
 	}
-	if !strings.Contains(def, `"*": deny`) || !strings.Contains(def, `"s1": allow`) {
-		t.Fatalf("skill scoping missing:\n%s", def)
-	}
-}
-
-func TestWebAccessDeniedByDefault(t *testing.T) {
-	def := genDef(t, Attempt{RunID: "run_t"})
-	for _, want := range []string{"webfetch: deny", "websearch: deny"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("definition missing %q:\n%s", want, def)
-		}
+	if spec.Effort != "high" {
+		t.Fatalf("effort = %q", spec.Effort)
 	}
 }
 
-func TestWebAccessOptIn(t *testing.T) {
-	fm := routine.Frontmatter{Webfetch: true, Websearch: true}
-	def := genDef(t, Attempt{RunID: "run_t"}, fm)
-	for _, want := range []string{"webfetch: allow", "websearch: allow"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("opted-in definition missing %q:\n%s", want, def)
-		}
+func TestSpecMarksAKnowledgeBriefingReadOnly(t *testing.T) {
+	spec := specFor(t, nil, Attempt{ReadOnly: true}, routine.Frontmatter{})
+	if !spec.Grants.ReadOnly {
+		t.Fatal("a read-only attempt must stage a read-only spec")
+	}
+}
+
+func TestSpecGrantsOnlyNamedMCPServersAndHoldsNoSecret(t *testing.T) {
+	agent := &config.Agent{Name: "a", MCP: map[string]config.MCPServer{
+		"steady": {URL: "https://example.com/mcp", Credential: "steady_token"},
+		"other":  {URL: "https://example.org/mcp"},
+	}}
+	spec := specFor(t, agent, Attempt{RunID: "run_t"}, routine.Frontmatter{MCP: []string{"steady"}})
+	if len(spec.Grants.MCP) != 1 || spec.Grants.MCP[0].Name != "steady" || spec.Grants.MCP[0].URL != "https://example.com/mcp" {
+		t.Fatalf("mcp grants = %+v", spec.Grants.MCP)
+	}
+	if got := spec.Grants.MCP[0].Headers["Authorization"]; got != "Bearer {env:STEADY_TOKEN}" {
+		t.Fatalf("the spec must name the credential, never hold it: %q", got)
+	}
+
+	r := &routine.Routine{Name: "x", Frontmatter: routine.Frontmatter{MCP: []string{"undefined"}}}
+	if _, err := buildSpec(agent, r, "anthropic/claude", nil, Attempt{}); err == nil {
+		t.Fatal("granting an undefined server must fail staging")
+	}
+}
+
+func TestSpecCarriesAConfiguredProviderEndpoint(t *testing.T) {
+	agent := &config.Agent{Name: "a", Providers: map[string]config.Provider{"gateway": {BaseURL: "https://gateway.example.com/v1"}}}
+	r := &routine.Routine{Name: "x"}
+	spec, err := buildSpec(agent, r, "gateway/some-model", nil, Attempt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.BaseURL != "https://gateway.example.com/v1" {
+		t.Fatalf("base URL = %q", spec.BaseURL)
 	}
 }
 
@@ -101,7 +116,7 @@ func TestBuildWorkspaceAllowList(t *testing.T) {
 	if err := buildWorkspace(dir, workspace, "daily"); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"openroutines.yml", "opencode.json", "routines/daily.md", "routines/plugin-daily.md"} {
+	for _, f := range []string{"openroutines.yml", "routines/daily.md", "routines/plugin-daily.md"} {
 		if _, err := os.Stat(filepath.Join(workspace, f)); err != nil {
 			t.Errorf("%s should travel into the workspace: %v", f, err)
 		}
@@ -110,7 +125,7 @@ func TestBuildWorkspaceAllowList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"openroutines.yml": true, "opencode.json": true, "routines": true}
+	allowed := map[string]bool{"openroutines.yml": true, "routines": true}
 	for _, e := range entries {
 		if !allowed[e.Name()] {
 			t.Errorf("%s leaked into the run workspace", e.Name())
@@ -163,84 +178,16 @@ func TestBuildWorkspaceIsolatesOtherRoutinesParseErrors(t *testing.T) {
 	}
 }
 
-func TestApplyDeclaredMCPFiltersUngrantedServers(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{
-		"openroutines.yml":  "name: t\n",
-		"opencode.json":     `{"mcp":{"steady":{"type":"remote","url":"https://example.com/mcp"},"other":{"type":"remote","url":"https://example.org/mcp"}},"provider":{"openrouter":{"options":{"baseURL":"https://example.net/v1"}}}}`,
-		"routines/daily.md": "---\nschedule: \"0 9 * * *\"\n---\nwork",
-	}
-	for name, content := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	load := func(workspace string) map[string]any {
-		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(workspace, "opencode.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var cfg map[string]any
-		if err := json.Unmarshal(raw, &cfg); err != nil {
-			t.Fatal(err)
-		}
-		return cfg
-	}
-
-	workspace := t.TempDir()
-	if err := buildWorkspace(dir, workspace, "daily"); err != nil {
-		t.Fatal(err)
-	}
-	if err := applyDeclaredMCP(workspace, []string{"steady"}); err != nil {
-		t.Fatal(err)
-	}
-	cfg := load(workspace)
-	mcp, _ := cfg["mcp"].(map[string]any)
-	if _, ok := mcp["steady"]; !ok {
-		t.Error("the granted server must travel into the workspace config")
-	}
-	if _, ok := mcp["other"]; ok {
-		t.Error("an ungranted server must not travel into the workspace config")
-	}
-	if _, ok := cfg["provider"]; !ok {
-		t.Error("blocks other than mcp must pass through")
-	}
-
-	bare := t.TempDir()
-	if err := buildWorkspace(dir, bare, "daily"); err != nil {
-		t.Fatal(err)
-	}
-	if err := applyDeclaredMCP(bare, nil); err != nil {
-		t.Fatal(err)
-	}
-	cfg = load(bare)
-	if _, ok := cfg["mcp"]; ok {
-		t.Error("a run with no MCP grants gets no mcp block at all")
-	}
-	if _, ok := cfg["provider"]; !ok {
-		t.Error("blocks other than mcp must pass through")
-	}
-}
-
 func TestInstructionRendering(t *testing.T) {
 	agent := &config.Agent{Name: "test-agent", Instructions: "Tests things"}
 	render := func(fm routine.Frontmatter) string {
 		t.Helper()
-		ws := t.TempDir()
 		r := &routine.Routine{Name: "sample", Frontmatter: fm}
-		if err := writeAgentDefinition(ws, agent, r, nil, Attempt{RunID: "run_x"}); err != nil {
-			t.Fatal(err)
-		}
-		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "routine.md"))
+		rendered, err := RenderInstruction(agent, r, "run_x")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(raw)
+		return rendered
 	}
 
 	agent.Variables = map[string]string{"product_repo": "acme/widgets", "docs_url": "https://docs.example.com"}
@@ -306,7 +253,7 @@ func TestCopyDeclaredSkillsRejectsTraversal(t *testing.T) {
 	os.MkdirAll(outside, 0o755)
 	os.WriteFile(filepath.Join(outside, "SKILL.md"), []byte("x"), 0o644)
 	for _, bad := range []string{"../victim", "../../x", "/abs", "a/b", ".."} {
-		if err := copyDeclaredSkills(filepath.Join(dir, "agent"), t.TempDir(), []string{bad}); err == nil {
+		if _, err := copyDeclaredSkills(filepath.Join(dir, "agent"), t.TempDir(), []string{bad}); err == nil {
 			t.Errorf("skill name %q should be rejected", bad)
 		}
 	}
@@ -327,19 +274,33 @@ func TestCopyDeclaredSkillsPreservesExecutableFiles(t *testing.T) {
 		}
 	}
 	workspace := t.TempDir()
-	if err := copyDeclaredSkills(agent, workspace, []string{"demo"}); err != nil {
+	staged, err := copyDeclaredSkills(agent, workspace, []string{"demo"})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(staged) != 1 || staged[0].Name != "demo" || staged[0].Description != "demo" {
+		t.Fatalf("staged skills = %+v", staged)
 	}
 	for path, want := range map[string]fs.FileMode{
 		"SKILL.md": 0o644,
 		"run.sh":   0o755,
 	} {
-		info, err := os.Stat(filepath.Join(workspace, ".opencode", "skills", "demo", path))
+		info, err := os.Stat(filepath.Join(workspace, "skills", "demo", path))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := info.Mode().Perm(); got != want {
 			t.Errorf("%s mode = %o, want %o", path, got, want)
 		}
+	}
+}
+
+func TestSpecEffortFallsBackToTheAgentDefault(t *testing.T) {
+	agent := &config.Agent{Name: "a", Defaults: config.Defaults{Effort: "high"}}
+	if spec := specFor(t, agent, Attempt{}, routine.Frontmatter{}); spec.Effort != "high" {
+		t.Errorf("effort = %q, want the agent default", spec.Effort)
+	}
+	if spec := specFor(t, agent, Attempt{}, routine.Frontmatter{Effort: "low"}); spec.Effort != "low" {
+		t.Errorf("effort = %q, want the routine's own", spec.Effort)
 	}
 }

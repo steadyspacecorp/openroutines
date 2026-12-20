@@ -56,18 +56,12 @@ Use the rehearsal data.
 	}
 
 	captured := filepath.Join(t.TempDir(), "run.txt")
-	script := fmt.Sprintf(`#!/bin/sh
-if [ "$1" = session ]; then
-  printf '[]'
-  exit 0
-fi
-{
+	fakeHarness(t, fmt.Sprintf(`{
   printf 'FAKE_API_KEY=%%s\n' "${FAKE_API_KEY-unset}"
   printf 'ROUTINE_SECRET=%%s\n' "${ROUTINE_SECRET-unset}"
-  printf '%%s\n' "$@"
+  cat .harness/spec.json
 } > %q
-`, captured)
-	fakeBin(t, "opencode", script)
+`, captured))
 	t.Setenv("OPENROUTINES_NATIVE", "1")
 
 	result, err := RunManual(dir, "digest", ManualOptions{DiscardKnowledge: true, Rehearse: true, Fixture: fixture})

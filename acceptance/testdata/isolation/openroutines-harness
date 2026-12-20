@@ -1,24 +1,10 @@
 #!/bin/sh
-# Fake opencode for the in-container isolation test. A model run records what
-# the sandbox does and does not let it reach; capture calls (`session list`,
-# `export`) answer with the clean session record a finished run leaves. The
-# follow-up also tries a path outside the sandbox to prove it retains the run's
-# boundary.
-case "$1" in
-session)
-  # This path exists for the supervisor but is outside every attempt sandbox.
-  echo escaped > /agent/capture-escaped 2>/dev/null || true
-  umask 022
-  mkdir -p "$HOME/.cache/opencode"
-  echo cached > "$HOME/.cache/opencode/state"
-  printf '[{"id":"ses_fake"}]\n'
-  exit 0
-  ;;
-export)
-  printf '{"messages":[{"info":{"role":"assistant","modelID":"fake","finish":"stop","tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":0,"write":0}},"cost":0.01}}]}\n'
-  exit 0
-  ;;
-esac
+# Fake harness for the in-container isolation test. A model run records what
+# the sandbox does and does not let it reach, and leaves the record a finished
+# run writes.
+printf '{"finish":"stop","usage":{"input":100,"output":20,"reasoning":5,"cost":0.01}}' > .harness/record.json
+# This path exists for the supervisor but is outside every attempt sandbox.
+echo escaped > /agent/capture-escaped 2>/dev/null || true
 
 mkdir -p knowledge/ledgers
 {
@@ -27,7 +13,7 @@ mkdir -p knowledge/ledgers
   # that matters -- the environment holding the master key -- stays
   # unreadable. Record both.
   echo "visible-commands=$(cat /proc/[0-9]*/comm 2>/dev/null | sort -u | tr '\n' ' ')"
-  sup=$(grep -l '^Name:.openroutines' /proc/[0-9]*/status 2>/dev/null | head -1 | sed 's#/proc/##;s#/status##')
+  sup=$(grep -l '^Name:.openroutines$' /proc/[0-9]*/status 2>/dev/null | head -1 | sed 's#/proc/##;s#/status##')
   if [ -n "$sup" ]; then
     echo "supervisor-environ=$(head -c 40 /proc/$sup/environ 2>&1 >/dev/null | sed 's/.*: //')"
   else

@@ -123,6 +123,13 @@ func EffectiveModel(agent *config.Agent, r *routine.Routine) (string, error) {
 	return model, nil
 }
 
+func EffectiveEffort(agent *config.Agent, r *routine.Routine) string {
+	if r.Frontmatter.Effort != "" {
+		return r.Frontmatter.Effort
+	}
+	return agent.Defaults.Effort
+}
+
 // The declared timeout capped by the agent's max_timeout ceiling -- applied
 // here, not in check: a spend guard cannot rest on a command the operator may
 // never run.

@@ -117,7 +117,7 @@ func TestRunExplainsWhatRehearsalsCanChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\nif [ \"$1\" = session ]; then printf '[]'; fi\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "openroutines-harness"), []byte("#!/bin/sh\nprintf '{\"finish\":\"stop\"}' > .harness/record.json\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

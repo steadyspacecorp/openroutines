@@ -108,6 +108,13 @@ func cmdUpdate(args []string) int {
 	if err := setRepoFromOrigin(dir, agent); err != nil {
 		return fail(err)
 	}
+	notes, err := config.MigrateLegacyOpenCode(dir, agent)
+	if err != nil {
+		return fail(err)
+	}
+	for _, note := range notes {
+		fmt.Println(note)
+	}
 	if err := os.WriteFile(pinPath, []byte(target+"\n"), 0o644); err != nil {
 		return fail(err)
 	}

@@ -24,7 +24,7 @@ deployed container runs whatever routine is due.
   change-detection poll; keep a slow `schedule` as its heartbeat backstop),
   `timeout` (capped at the agent-wide `max_timeout` ceiling in
   `openroutines.yml`), `active`, `skills`, `credentials`, `model`,
-  `url` (available as `$OPENROUTINES_URL`), `effort` (reasoning effort, e.g. `high`), `teamwork` (`full`/`events`/`off`), `reports` -- and the
+  `url` (available as `$OPENROUTINES_URL`), `effort` (reasoning effort, e.g. `high`; falls back to `defaults.effort`), `teamwork` (`full`/`events`/`off`), `reports` -- and the
   body is the prompt. The filename is the routine's identity: renaming a
   routine retires it and starts a new one with fresh scheduling state.
 - **Grants are explicit**: a routine gets only the skills and credentials its
@@ -128,13 +128,11 @@ composition, the destination, and what counts as delivered.
   disposes of it immediately afterward; the stored root secret is never sent.
   No entry means the value injects verbatim.
 - `master.key` and `deploy.key` must never be committed or printed.
-- Two config files, two systems -- each belongs to the system that
-  interprets it. `opencode.json` is the harness's: the permission policy
-  plus, when a custom endpoint is needed (an AI gateway, a proxy),
-  `provider` definitions in opencode's schema, keyed by the prefix model
-  strings use. Never remove or rewrite a provider block that is already
-  there; `openroutines update` never rewrites this file. `openroutines.yml` and
-  routine frontmatter are the framework's: identity, schedules, grants, and
-  model *choice* (the framework resolves it per routine and injects the
-  matching provider key). `openroutines check` warns when config lands on
-  the wrong side.
+- One config file. `openroutines.yml` and routine frontmatter hold identity,
+  schedules, grants, and model choice (the framework resolves the model per
+  routine and injects the matching provider key). Remote MCP servers are
+  defined under `mcp:` (a `url`, plus the `credential` sent as a bearer
+  token) and granted per routine by name. A custom model endpoint (an AI
+  gateway, a proxy) goes under `providers:` as a `base_url`, keyed by the
+  prefix model strings use. Never remove or rewrite an entry that is already
+  there.

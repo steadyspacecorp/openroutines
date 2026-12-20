@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,8 +21,6 @@ import (
 	"github.com/steadyspacecorp/openroutines/internal/skill"
 	"github.com/steadyspacecorp/openroutines/internal/version"
 )
-
-var effortPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 const checkUsage = "usage: openroutines check"
 
@@ -43,13 +40,13 @@ func cmdCheck(args []string) int {
 	dir := "."
 	report := &checkReport{}
 	checkBinaryVersion(dir, report)
-	agent, opencode := checkConfiguration(dir, report)
+	agent := checkConfiguration(dir, report)
 	agentSkills := checkSkills(dir, report)
 	checkPlugins(dir, agentSkills, report)
-	routines := checkRoutines(dir, agent, opencode, report)
+	routines := checkRoutines(dir, agent, report)
 	checkRehearsals(dir, routines, report)
 	checkCredentials(dir, agent, routines, report)
-	checkOpenCodeDrift(agent, routines, opencode, report)
+	checkProviders(agent, routines, report)
 	checkKnowledgeTasks(dir, report)
 	checkDeploy(dir, agent, report)
 	return report.print()
@@ -65,16 +62,11 @@ func checkBinaryVersion(dir string, report *checkReport) {
 	}
 }
 
-func checkConfiguration(dir string, report *checkReport) (*config.Agent, *config.OpenCode) {
+func checkConfiguration(dir string, report *checkReport) *config.Agent {
 	configName := filepath.Base(config.Path(dir))
 	report.section(configName)
-	// Routine MCP grants are validated against opencode.json server names, so
-	// a file opencode itself could not parse must fail here.
-	opencode, err := config.LoadOpenCode(dir)
-	if err != nil {
-		report.failf("%v", err)
-	} else if opencode.Missing {
-		report.warnf("%s is missing -- runs fall back to opencode's defaults (session-title agent on, question tool allowed); scaffold ships a baseline, restore it", config.OpenCodeFileName)
+	if config.HasLegacyOpenCode(dir) {
+		report.warnf("%s is no longer read -- MCP servers and provider endpoints now live in %s; run openroutines update to migrate it", config.LegacyOpenCodeFileName, config.FileName)
 	}
 	agent, err := config.Load(dir)
 	if err != nil {
@@ -90,7 +82,7 @@ func checkConfiguration(dir string, report *checkReport) (*config.Agent, *config
 				configName, config.FileName, configName, config.FileName)
 		}
 	}
-	return agent, opencode
+	return agent
 }
 
 func checkSkills(dir string, report *checkReport) map[string]bool {
@@ -147,7 +139,7 @@ func checkPlugins(dir string, agentSkills map[string]bool, report *checkReport) 
 	}
 }
 
-func checkRoutines(dir string, agent *config.Agent, opencode *config.OpenCode, report *checkReport) []*routine.Routine {
+func checkRoutines(dir string, agent *config.Agent, report *checkReport) []*routine.Routine {
 	report.section("routines/")
 	routines, parseErrs := routine.LoadAgent(dir)
 	pluginRoutines, _ := routine.LoadPlugins(dir)
@@ -167,7 +159,7 @@ func checkRoutines(dir string, agent *config.Agent, opencode *config.OpenCode, r
 				report.okf("%s overrides %s", routine.Name, shadowed)
 			}
 		}
-		checkRoutine(dir, agent, opencode, routine, report)
+		checkRoutine(dir, agent, routine, report)
 	}
 	if len(routines) == 0 && len(parseErrs) == 0 {
 		report.warnf("no routines defined")
@@ -195,20 +187,20 @@ func checkRehearsals(dir string, routines []*routine.Routine, report *checkRepor
 	}
 }
 
-func checkOpenCodeDrift(agent *config.Agent, routines []*routine.Routine, opencode *config.OpenCode, report *checkReport) {
-	// opencode.json belongs to the harness and update never rewrites it, so
-	// framework concerns that creep in stay until check flags them.
-	providers := map[string]bool{}
-	if agent != nil && agent.Defaults.Model != "" {
-		providers[strings.SplitN(agent.Defaults.Model, "/", 2)[0]] = true
+func checkProviders(agent *config.Agent, routines []*routine.Routine, report *checkReport) {
+	if agent == nil {
+		return
 	}
+	used := map[string]bool{strings.SplitN(agent.Defaults.Model, "/", 2)[0]: true}
 	for _, routine := range routines {
 		if routine.Frontmatter.Model != "" {
-			providers[strings.SplitN(routine.Frontmatter.Model, "/", 2)[0]] = true
+			used[strings.SplitN(routine.Frontmatter.Model, "/", 2)[0]] = true
 		}
 	}
-	for _, warning := range opencode.Drift(slices.Sorted(maps.Keys(providers))) {
-		report.warnf("%s", warning)
+	for _, id := range slices.Sorted(maps.Keys(agent.Providers)) {
+		if !used[id] {
+			report.warnf("provider %q in %s is not referenced by any model in defaults or routine frontmatter", id, config.FileName)
+		}
 	}
 }
 
@@ -316,7 +308,7 @@ func checkCredentials(dir string, agent *config.Agent, routines []*routine.Routi
 	}
 }
 
-func checkRoutine(dir string, agent *config.Agent, oc *config.OpenCode, r *routine.Routine, report *checkReport) {
+func checkRoutine(dir string, agent *config.Agent, r *routine.Routine, report *checkReport) {
 	var errs []string
 	if r.Frontmatter.Schedule == "" && r.Frontmatter.Trigger == nil {
 		errs = append(errs, "needs a schedule or a trigger")
@@ -355,7 +347,7 @@ func checkRoutine(dir string, agent *config.Agent, oc *config.OpenCode, r *routi
 	if r.Frontmatter.Model != "" && !strings.Contains(r.Frontmatter.Model, "/") {
 		errs = append(errs, fmt.Sprintf("model %q must be provider/model", r.Frontmatter.Model))
 	}
-	if r.Frontmatter.Effort != "" && !effortPattern.MatchString(r.Frontmatter.Effort) {
+	if r.Frontmatter.Effort != "" && !config.EffortPattern.MatchString(r.Frontmatter.Effort) {
 		errs = append(errs, fmt.Sprintf("effort %q should be a simple token like low, medium, high, or xhigh", r.Frontmatter.Effort))
 	}
 	for _, credential := range r.Frontmatter.Credentials {
@@ -378,8 +370,11 @@ func checkRoutine(dir string, agent *config.Agent, oc *config.OpenCode, r *routi
 		}
 	}
 	for _, server := range r.Frontmatter.MCP {
-		if !slices.Contains(oc.MCPServers(), server) {
-			errs = append(errs, fmt.Sprintf("mcp server %q is not defined in opencode.json's mcp block", server))
+		definition, defined := agent.MCP[server]
+		if !defined {
+			errs = append(errs, fmt.Sprintf("mcp server %q is not defined in %s's mcp block", server, config.FileName))
+		} else if c := definition.Credential; c != "" && !slices.Contains(r.Frontmatter.Credentials, c) {
+			errs = append(errs, fmt.Sprintf("mcp server %q authenticates with credential %q, which this routine does not grant -- add it to credentials", server, c))
 		}
 	}
 	if !routine.NamePattern.MatchString(r.Name) {
@@ -389,7 +384,7 @@ func checkRoutine(dir string, agent *config.Agent, oc *config.OpenCode, r *routi
 		errs = append(errs, "empty prompt body")
 	}
 	if agent != nil {
-		if _, err := runner.RenderDefinition(agent, r, oc.MCPServers()); err != nil {
+		if _, err := runner.RenderInstruction(agent, r, "run_check"); err != nil {
 			errs = append(errs, fmt.Sprintf("generated definition: %v", err))
 		}
 	}

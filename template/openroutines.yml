@@ -12,8 +12,10 @@ owner:
 timezone: "{{TIMEZONE}}"
 # Required. Agent-wide values used when a routine does not override them.
 defaults:
-  # Required. Default provider/model; routines may override it. Browse models at https://models.dev.
+  # Required. Default provider/model; routines may override it. Providers: anthropic, openai, openrouter, or one defined under providers.
   model: "{{DEFAULT_MODEL}}"
+  # Optional. Default reasoning effort (e.g. low, medium, high); routines may override it. Unset uses the model's own default.
+  # effort: high
   # Optional. Per-run timeout when a routine does not set one; defaults to 5m.
   timeout: 5m
 # Optional. Runaway-spend ceiling for routine timeouts; defaults to 6h.
@@ -24,3 +26,15 @@ concurrency: 2
 knowledge:
   # Optional. Age at which working knowledge is trimmed; defaults to 30d. Git history is retained.
   retention: 30d
+# Optional. Remote MCP servers a routine can be granted by name in its frontmatter (mcp: [tracker]).
+# mcp:
+#   tracker:
+#     # Required. The server's HTTPS endpoint.
+#     url: https://mcp.example.com/mcp
+#     # Optional. Stored credential sent as a bearer token; the routine must grant it too.
+#     credential: tracker_token
+# Optional. Custom model endpoints (an AI gateway, a proxy), keyed by the prefix model strings use.
+# providers:
+#   my_gateway:
+#     # Required. OpenAI-compatible base URL; the key comes from the my_gateway_api_key credential.
+#     base_url: https://gateway.example.com/v1

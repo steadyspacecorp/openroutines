@@ -36,7 +36,6 @@ fi
 INSTALL_DIR="${OPENROUTINES_INSTALL_DIR:-$HOME/.local/bin}"
 INSTALL_DIR="${INSTALL_DIR/#\~/$HOME}"
 
-BINARY="openroutines_${VERSION}_${OS}_${ARCH}"
 RELEASE_URL="https://github.com/steadyspacecorp/openroutines/releases/download/$VERSION"
 
 TMP_DIR=$(mktemp -d)
@@ -44,21 +43,27 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 cd "$TMP_DIR"
 
 echo "Downloading openroutines $VERSION ($OS/$ARCH)..."
-curl -fsSLO "$RELEASE_URL/$BINARY" || fail "Could not download $RELEASE_URL/$BINARY."
 curl -fsSLO "$RELEASE_URL/checksums.txt" || fail "Could not download $RELEASE_URL/checksums.txt."
 
-EXPECTED=$(awk -v f="$BINARY" '$2 == f { print $1; exit }' checksums.txt)
-[ -n "$EXPECTED" ] || fail "No checksum for $BINARY in checksums.txt."
-ACTUAL=$( (sha256sum "$BINARY" 2>/dev/null || shasum -a 256 "$BINARY") | awk '{ print $1 }')
-[ "$EXPECTED" = "$ACTUAL" ] || fail "Checksum mismatch!" "  Expected: $EXPECTED" "  Actual:   $ACTUAL"
-
+# Two programs, released together and installed side by side: openroutines,
+# and openroutines-harness, the model process it starts for each run.
 mkdir -p "$INSTALL_DIR"
-chmod +x "$BINARY"
-# Stage beside the target and rename into place: atomic, and safe while an
-# openroutines process is running -- cp over a live binary fails with ETXTBSY
-# on Linux and can corrupt the running process on macOS.
-cp "$BINARY" "$INSTALL_DIR/.openroutines.new"
-mv -f "$INSTALL_DIR/.openroutines.new" "$INSTALL_DIR/openroutines"
+for NAME in openroutines openroutines-harness; do
+  BINARY="${NAME}_${VERSION}_${OS}_${ARCH}"
+  curl -fsSLO "$RELEASE_URL/$BINARY" || fail "Could not download $RELEASE_URL/$BINARY."
+
+  EXPECTED=$(awk -v f="$BINARY" '$2 == f { print $1; exit }' checksums.txt)
+  [ -n "$EXPECTED" ] || fail "No checksum for $BINARY in checksums.txt."
+  ACTUAL=$( (sha256sum "$BINARY" 2>/dev/null || shasum -a 256 "$BINARY") | awk '{ print $1 }')
+  [ "$EXPECTED" = "$ACTUAL" ] || fail "Checksum mismatch for $BINARY!" "  Expected: $EXPECTED" "  Actual:   $ACTUAL"
+
+  chmod +x "$BINARY"
+  # Stage beside the target and rename into place: atomic, and safe while the
+  # program is running -- cp over a live binary fails with ETXTBSY on Linux
+  # and can corrupt the running process on macOS.
+  cp "$BINARY" "$INSTALL_DIR/.$NAME.new"
+  mv -f "$INSTALL_DIR/.$NAME.new" "$INSTALL_DIR/$NAME"
+done
 
 echo "Installed openroutines $VERSION to $INSTALL_DIR"
 case ":$PATH:" in

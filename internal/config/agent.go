@@ -42,6 +42,7 @@ type Owner struct {
 
 type Defaults struct {
 	Model   string `yaml:"model"`
+	Effort  string `yaml:"effort,omitempty"`
 	Timeout string `yaml:"timeout"`
 }
 
@@ -65,6 +66,8 @@ type Agent struct {
 	Knowledge    *Knowledge            `yaml:"knowledge,omitempty"`
 	Variables    map[string]string     `yaml:"variables,omitempty"`
 	Credentials  map[string]creds.Spec `yaml:"credentials,omitempty"`
+	MCP          map[string]MCPServer  `yaml:"mcp,omitempty"`
+	Providers    map[string]Provider   `yaml:"providers,omitempty"`
 
 	// Retired, replaced by Knowledge. Parsed only so Load can reject it
 	// with the rename: strict decoding alone would call it an unknown
@@ -197,6 +200,9 @@ func (a *Agent) Problems() []string {
 	} else if !strings.Contains(a.Defaults.Model, "/") {
 		out = append(out, fmt.Sprintf("defaults.model %q must be provider/model", a.Defaults.Model))
 	}
+	if a.Defaults.Effort != "" && !EffortPattern.MatchString(a.Defaults.Effort) {
+		out = append(out, fmt.Sprintf("defaults.effort %q should be a simple token like low, medium, high, or xhigh", a.Defaults.Effort))
+	}
 	if a.Defaults.Timeout != "" {
 		if _, err := time.ParseDuration(a.Defaults.Timeout); err != nil {
 			out = append(out, fmt.Sprintf("defaults.timeout %q is not a valid duration", a.Defaults.Timeout))
@@ -232,5 +238,6 @@ func (a *Agent) Problems() []string {
 		}
 		out = append(out, creds.SpecProblems(name, a.Credentials[name])...)
 	}
+	out = append(out, a.harnessProblems()...)
 	return out
 }
