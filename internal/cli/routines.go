@@ -77,6 +77,7 @@ Usage:
                                            run once now without saving knowledge changes;
                                            --write-knowledge saves them; --rehearse asks the routine not to change
                                            outside systems and uses data from rehearsals/ when available
+                                           Docker rehearsal memory limit in MiB: OPENROUTINES_REHEARSAL_MEMORY_MB (2048)
   openroutines routines edit <name>        open in $EDITOR, validate on close
   openroutines routines activate <name>    set active: true
   openroutines routines deactivate <name>  set active: false
@@ -125,6 +126,9 @@ func routinesRun(args []string) int {
 		return fail(err)
 	}
 	fmt.Printf("\n%s: %s in %s (run %s)\n", name, result.Outcome, result.Duration, result.RunID)
+	if result.Resources != nil {
+		fmt.Println(runner.FormatResources(result.Resources))
+	}
 	if result.Hint != "" {
 		fmt.Println(result.Hint)
 	}

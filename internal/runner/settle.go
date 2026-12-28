@@ -133,7 +133,7 @@ func recordJSON(r *routine.Routine, attempt Attempt, result *AttemptResult) stri
 		RunID: attempt.RunID, Routine: r.Name, Attempt: attempt.Number, Outcome: string(result.Outcome),
 		RecordedAt: timestamp(), DurationMS: result.Duration.Milliseconds(), ExitCode: result.ExitCode,
 		ScheduledFor: formatAttemptTime(attempt.ScheduledFor), CoveredThrough: formatAttemptTime(attempt.CoveredThrough), Manual: attempt.Manual(),
-		Model: result.Model, Effort: result.Effort, Hint: result.Hint, Tokens: result.Usage,
+		Model: result.Model, Effort: result.Effort, Hint: result.Hint, Tokens: result.Usage, Resources: result.Resources,
 	}
 	if result.Usage != nil {
 		record.CostReported = result.Usage.CostReported

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,22 @@ func stopContainer(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), containerStopDeadline)
 	defer cancel()
 	_ = exec.CommandContext(ctx, "docker", "stop", "-t", "10", name).Run()
+}
+
+func rehearsalMemory(rehearse bool) (string, error) {
+	if !rehearse {
+		return "", nil
+	}
+	const key = "OPENROUTINES_REHEARSAL_MEMORY_MB"
+	raw := os.Getenv(key)
+	if raw == "" {
+		return "2048m", nil
+	}
+	mb, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil || mb < 6 {
+		return "", fmt.Errorf("%s must be a whole number of MiB (at least 6)", key)
+	}
+	return fmt.Sprintf("%dm", mb), nil
 }
 
 const containerStopDeadline = 20 * time.Second

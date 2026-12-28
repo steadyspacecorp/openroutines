@@ -13,6 +13,7 @@ import (
 	"github.com/steadyspacecorp/openroutines/internal/config"
 	"github.com/steadyspacecorp/openroutines/internal/knowledge"
 	"github.com/steadyspacecorp/openroutines/internal/routine"
+	"github.com/steadyspacecorp/openroutines/internal/run"
 )
 
 type Outcome string
@@ -39,13 +40,14 @@ func (a Attempt) ID() string { return fmt.Sprintf("attempt_%02d", a.Number) }
 func (a Attempt) Manual() bool { return a.ScheduledFor.IsZero() }
 
 type AttemptResult struct {
-	Outcome  Outcome
-	ExitCode int
-	Duration time.Duration
-	Hint     string
-	Model    string
-	Effort   string
-	Usage    *Usage
+	Outcome   Outcome
+	ExitCode  int
+	Duration  time.Duration
+	Hint      string
+	Model     string
+	Effort    string
+	Usage     *Usage
+	Resources *run.Resources
 }
 
 var ErrFatal = errors.New("not retryable")
@@ -103,6 +105,7 @@ type ManualResult struct {
 	Duration  time.Duration
 	Commit    string
 	Hint      string
+	Resources *run.Resources
 	Conflicts []knowledge.Conflict
 }
 

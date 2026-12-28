@@ -35,7 +35,8 @@ type PreparedAttempt struct {
 	env          []string
 	opencodeArgs []string
 
-	echo io.Writer
+	rehearse bool
+	echo     io.Writer
 }
 
 func (p *PreparedAttempt) Discard() error {
@@ -254,11 +255,13 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 	attemptLog := r.Log().With("run_id", attempt.RunID)
 	done := make(chan error, 1)
 	kill := func() { runtime.kill(cmd, done, attemptLog) }
+	monitor := newResourceMonitor(runtime)
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		return nil, nil, err
 	}
 	result = &AttemptResult{Outcome: Completed}
+	stopMonitoring := monitor.watch(cmd.Process.Pid)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case werr := <-done:
@@ -291,6 +294,11 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 		runtime.reap(cmd)
 	}
 	result.Duration = time.Since(started).Round(time.Millisecond)
+	stopMonitoring()
+	monitor.finish(cmd.ProcessState, started, result)
+	if result.Resources != nil {
+		attemptLog.Info("attempt resources", "usage", FormatResources(result.Resources))
+	}
 	if out != nil {
 		out.Flush()
 	}
@@ -324,6 +332,7 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 		_, injected := secrets.env[strings.ToUpper(creds.ProviderKeyName(provider))]
 		result.Hint = modelNotFoundHint(model, injected, secrets.credentialErr)
 	}
+	result.addMemoryHint()
 	ok = true
 	return result, workspace, nil
 }
