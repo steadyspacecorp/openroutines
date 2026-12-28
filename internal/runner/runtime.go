@@ -1,9 +1,7 @@
 package runner
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -18,18 +16,17 @@ import (
 )
 
 type attemptRuntime interface {
-	run(ocArgs []string) (*exec.Cmd, error)
+	run(argsPi []string) (*exec.Cmd, error)
 	kill(cmd *exec.Cmd, done chan error, log *slog.Logger)
 	reap(cmd *exec.Cmd)
-	exec(args ...string) ([]byte, error)
 }
 
 func (p *PreparedAttempt) runtime() (attemptRuntime, error) {
 	currentMode := mode.Current()
 	switch currentMode {
 	case mode.DeployedContainer:
-		if _, err := exec.LookPath("opencode"); err != nil {
-			return nil, fmt.Errorf("opencode not found in PATH (native mode) -- install it: https://opencode.ai")
+		if _, err := exec.LookPath("pi"); err != nil {
+			return nil, fmt.Errorf("pi not found in PATH (native mode) -- install it: https://pi.dev")
 		}
 		return sandboxedRuntime{
 			workspace: p.workspace.root,
@@ -37,13 +34,13 @@ func (p *PreparedAttempt) runtime() (attemptRuntime, error) {
 			env:       p.env,
 		}, nil
 	case mode.LocalNative:
-		if _, err := exec.LookPath("opencode"); err != nil {
-			return nil, fmt.Errorf("opencode not found in PATH (native mode) -- install it: https://opencode.ai")
+		if _, err := exec.LookPath("pi"); err != nil {
+			return nil, fmt.Errorf("pi not found in PATH (native mode) -- install it: https://pi.dev")
 		}
 		return nativeRuntime{workspace: p.workspace.root, tempDir: p.tempDir, env: p.env}, nil
 	case mode.LocalContainer:
 		if _, err := exec.LookPath("docker"); err != nil {
-			return nil, fmt.Errorf("docker is required to run routines -- the model process executes in a container (see README prerequisites); contributors with opencode installed locally can set OPENROUTINES_NATIVE=1")
+			return nil, fmt.Errorf("docker is required to run routines -- the model process executes in a container (see README prerequisites); contributors with pi installed locally can set OPENROUTINES_NATIVE=1")
 		}
 		memory, err := rehearsalMemory(p.rehearse)
 		if err != nil {
@@ -105,11 +102,11 @@ func (h sandboxedRuntime) home() string { return filepath.Join(h.workspace, atte
 
 func (h sandboxedRuntime) dataHome() string { return filepath.Join(h.home(), ".local", "share") }
 
-func (h sandboxedRuntime) command(ocArgs []string) (*exec.Cmd, error) {
-	cmd := exec.Command("opencode", ocArgs...)
+func (h sandboxedRuntime) command(argsPi []string) (*exec.Cmd, error) {
+	cmd := exec.Command("pi", argsPi...)
 	if !sandbox.Disabled() {
 		var err error
-		if cmd, err = sandbox.Command(h.workspace, append([]string{"opencode"}, ocArgs...)...); err != nil {
+		if cmd, err = sandbox.Command(h.workspace, append([]string{"pi"}, argsPi...)...); err != nil {
 			return nil, err
 		}
 	}
@@ -122,8 +119,8 @@ func (h sandboxedRuntime) command(ocArgs []string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-func (h sandboxedRuntime) run(ocArgs []string) (*exec.Cmd, error) {
-	cmd, err := h.command(ocArgs)
+func (h sandboxedRuntime) run(argsPi []string) (*exec.Cmd, error) {
+	cmd, err := h.command(argsPi)
 	if err != nil {
 		return nil, err
 	}
@@ -144,24 +141,6 @@ func (h sandboxedRuntime) reap(cmd *exec.Cmd) {
 	}
 }
 
-func (h sandboxedRuntime) exec(args ...string) ([]byte, error) {
-	cmd, err := h.command(args)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), captureTimeout)
-	defer cancel()
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + h.home(),
-		"XDG_CONFIG_HOME=" + filepath.Join(h.home(), ".config"),
-		"XDG_DATA_HOME=" + h.dataHome(),
-		"XDG_CACHE_HOME=" + filepath.Join(h.home(), ".cache"),
-		"TMPDIR=" + h.tempDir,
-	}
-	return runToFile(ctx, cmd)
-}
-
 type nativeRuntime struct {
 	processGroup
 	workspace string
@@ -169,26 +148,16 @@ type nativeRuntime struct {
 	env       []string
 }
 
-func (n nativeRuntime) run(ocArgs []string) (*exec.Cmd, error) {
-	cmd := exec.Command("opencode", ocArgs...)
+func (n nativeRuntime) run(argsPi []string) (*exec.Cmd, error) {
+	cmd := exec.Command("pi", argsPi...)
 	cmd.Env = slices.Concat(n.env, []string{
 		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + os.Getenv("HOME"),
+		"HOME=" + filepath.Join(n.workspace, attemptHomeName),
 		"TMPDIR=" + n.tempDir,
 	})
 	cmd.Dir = n.workspace
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd, nil
-}
-
-func (n nativeRuntime) exec(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), captureTimeout)
-	defer cancel()
-	cmd := exec.Command("opencode", args...)
-	cmd.Dir = n.workspace
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	return runToFile(ctx, cmd)
 }
 
 type containerRuntime struct {
@@ -199,9 +168,9 @@ type containerRuntime struct {
 	env       []string
 }
 
-func (c containerRuntime) run(ocArgs []string) (*exec.Cmd, error) {
+func (c containerRuntime) run(argsPi []string) (*exec.Cmd, error) {
 	args := []string{
-		"run", "--rm", "--init",
+		"run", "--rm", "--init", "-i",
 		"--name", c.name,
 	}
 	args = append(args, c.workspaceArgs()...)
@@ -209,11 +178,11 @@ func (c containerRuntime) run(ocArgs []string) (*exec.Cmd, error) {
 		name, _, _ := strings.Cut(kv, "=")
 		args = append(args, "-e", name)
 	}
-	args = append(args, c.image, "opencode")
-	args = append(args, ocArgs...)
+	args = append(args, c.image, "pi")
+	args = append(args, argsPi...)
 	cmd := exec.Command("docker", args...)
 	// Pass secret values by environment name so they never appear in docker argv (world-readable via ps).
-	cmd.Env = append(os.Environ(), c.env...)
+	cmd.Env = append(dockerEnv(), c.env...)
 	return cmd, nil
 }
 
@@ -238,43 +207,6 @@ func (c containerRuntime) kill(cmd *exec.Cmd, done chan error, log *slog.Logger)
 
 func (c containerRuntime) reap(*exec.Cmd) {}
 
-const captureOutName = ".capture-out"
-
-func (c containerRuntime) exec(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), captureTimeout)
-	defer cancel()
-	outPath := filepath.Join(c.workspace, captureOutName)
-	if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	// Mint the landing file and hold the descriptor: planted plugin code can
-	// run inside the capture container, and a path re-resolved after the
-	// exec would let it swap in a symlink and walk the host filesystem with the
-	// supervisor's eyes. Both ends use this one inode whatever the name points
-	// at later. World-writable because the image's agent uid is not the host user's.
-	out, err := os.OpenFile(outPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.Remove(outPath) }()
-	defer out.Close()
-	if err := out.Chmod(0o666); err != nil {
-		return nil, err
-	}
-	dargs := []string{
-		"run", "--rm",
-	}
-	dargs = append(dargs, c.workspaceArgs()...)
-	dargs = append(dargs, c.image, "sh", "-c", `exec opencode "$@" > /work/`+captureOutName, "opencode")
-	cmd := exec.CommandContext(ctx, "docker", append(dargs, args...)...)
-	var stderr tailBuffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, execError(err, &stderr)
-	}
-	return io.ReadAll(out)
-}
-
 type processGroup struct{}
 
 func (processGroup) kill(cmd *exec.Cmd, done chan error, log *slog.Logger) {
@@ -282,43 +214,6 @@ func (processGroup) kill(cmd *exec.Cmd, done chan error, log *slog.Logger) {
 }
 
 func (processGroup) reap(cmd *exec.Cmd) { reapGroup(cmd) }
-
-const captureTimeout = 30 * time.Second
-
-func runToFile(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
-	out, err := os.CreateTemp("", "openroutines-capture-out-*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.Remove(out.Name()) }()
-	defer out.Close()
-	cmd.Stdout = out
-	var stderr tailBuffer
-	cmd.Stderr = &stderr
-	// opencode can exit before a pipe drains its final write; a file makes capture synchronous.
-	cmd.WaitDelay = time.Second
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	defer reapGroup(cmd)
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var runErr error
-	select {
-	case runErr = <-done:
-	case <-ctx.Done():
-		_ = syscall.Kill(signalTarget(cmd), syscall.SIGKILL)
-		_ = <-done
-		runErr = ctx.Err()
-	}
-	if runErr != nil {
-		return nil, execError(runErr, &stderr)
-	}
-	if _, err := out.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	return io.ReadAll(out)
-}
 
 type tailBuffer struct {
 	buf []byte
@@ -336,10 +231,3 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 }
 
 func (t *tailBuffer) String() string { return string(t.buf) }
-
-func execError(err error, stderr *tailBuffer) error {
-	if s := strings.TrimSpace(stderr.String()); s != "" {
-		return fmt.Errorf("%w: %s", err, s)
-	}
-	return err
-}

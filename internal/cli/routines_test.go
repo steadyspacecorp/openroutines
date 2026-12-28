@@ -117,7 +117,7 @@ func TestRunExplainsWhatRehearsalsCanChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\nif [ \"$1\" = session ]; then printf '[]'; fi\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\n"+"printf '%s\\n' '{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"usage\":{\"input\":100,\"output\":20,\"cacheRead\":0,\"cacheWrite\":0,\"cost\":{\"total\":0.01}}}}' '{\"type\":\"agent_end\"}' '{\"type\":\"agent_settled\",\"aborted\":false}'"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

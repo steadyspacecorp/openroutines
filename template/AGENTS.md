@@ -128,13 +128,8 @@ composition, the destination, and what counts as delivered.
   disposes of it immediately afterward; the stored root secret is never sent.
   No entry means the value injects verbatim.
 - `master.key` and `deploy.key` must never be committed or printed.
-- Two config files, two systems -- each belongs to the system that
-  interprets it. `opencode.json` is the harness's: the permission policy
-  plus, when a custom endpoint is needed (an AI gateway, a proxy),
-  `provider` definitions in opencode's schema, keyed by the prefix model
-  strings use. Never remove or rewrite a provider block that is already
-  there; `openroutines update` never rewrites this file. `openroutines.yml` and
-  routine frontmatter are the framework's: identity, schedules, grants, and
-  model *choice* (the framework resolves it per routine and injects the
-  matching provider key). `openroutines check` warns when config lands on
-  the wrong side.
+- Pi runs in a fresh home on every attempt. Configure provider overrides
+  under `providers` and MCP servers under `mcpServers` in `pi.json`.
+  Keep model selection, grants and schedules in openroutines.yml and
+  routine frontmatter. The runner stages only the selected provider
+  and granted servers. Keep tokens in the encrypted credential store.

@@ -57,17 +57,15 @@ Use the rehearsal data.
 
 	captured := filepath.Join(t.TempDir(), "run.txt")
 	script := fmt.Sprintf(`#!/bin/sh
-if [ "$1" = session ]; then
-  printf '[]'
-  exit 0
-fi
 {
   printf 'FAKE_API_KEY=%%s\n' "${FAKE_API_KEY-unset}"
   printf 'ROUTINE_SECRET=%%s\n' "${ROUTINE_SECRET-unset}"
   printf '%%s\n' "$@"
+  cat
 } > %q
+printf '%%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.01}}}}' '{"type":"agent_end"}' '{"type":"agent_settled","aborted":false}'
 `, captured)
-	fakeBin(t, "opencode", script)
+	fakeBin(t, "pi", script)
 	t.Setenv("OPENROUTINES_NATIVE", "1")
 
 	result, err := RunManual(dir, "digest", ManualOptions{DiscardKnowledge: true, Rehearse: true, Fixture: fixture})

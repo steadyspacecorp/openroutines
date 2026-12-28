@@ -105,26 +105,26 @@ func pluginAdd(args []string) int {
 
 	mcpHandled := map[string]bool{}
 	if interactive && !yes && len(p.Manifest.MCP) > 0 {
-		oc, err := config.LoadOpenCode(".")
+		oc, err := config.LoadPi(".")
 		if err != nil {
 			return fail(err)
 		}
 		defined := oc.MCPServers()
 		for _, name := range slices.Sorted(maps.Keys(p.Manifest.MCP)) {
 			if slices.Contains(defined, name) {
-				fmt.Printf("  mcp server %q is already defined in opencode.json -- left untouched; review that it matches the plugin's declaration\n", name)
+				fmt.Printf("  mcp server %q is already defined in pi.json -- left untouched; review that it matches the plugin's declaration\n", name)
 				mcpHandled[name] = true
 				continue
 			}
 			m := p.Manifest.MCP[name]
-			fmt.Printf("Define mcp server %q in opencode.json? This connects runs that grant it to an external endpoint.\n  %s\n", name, config.MCPSnippet(name, m.URL, m.Credential))
+			fmt.Printf("Define mcp server %q in pi.json? This connects runs that grant it to an external endpoint.\n  %s\n", name, config.MCPSnippet(name, m.URL, m.Credential))
 			if !confirm(reader, os.Stdout, "  ") {
 				continue
 			}
 			if err := config.AddMCPServer(".", name, m.URL, m.Credential); err != nil {
 				return fail(err)
 			}
-			fmt.Printf("  wrote mcp server %q to opencode.json\n", name)
+			fmt.Printf("  wrote mcp server %q to pi.json\n", name)
 			mcpHandled[name] = true
 		}
 		fmt.Println()
@@ -150,7 +150,7 @@ func pluginAdd(args []string) int {
 		if mcpHandled[name] {
 			continue
 		}
-		stepf("add to opencode.json's mcp block:  %s  # %s", config.MCPSnippet(name, p.Manifest.MCP[name].URL, p.Manifest.MCP[name].Credential), firstLine(p.Manifest.MCP[name].Description))
+		stepf("add to pi.json's mcpServers block:  %s  # %s", config.MCPSnippet(name, p.Manifest.MCP[name].URL, p.Manifest.MCP[name].Credential), firstLine(p.Manifest.MCP[name].Description))
 	}
 	for _, s := range pendingStubs {
 		stepf("seed %s after the knowledge worktree exists (first run creates it)", s)

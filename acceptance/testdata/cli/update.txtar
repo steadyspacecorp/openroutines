@@ -3,10 +3,10 @@ exec openroutines new agent
 cd agent
 stdin ../configure.in
 exec openroutines configure
-cp ../opencode.json opencode.json
+cp ../pi.json pi.json
 
 # Update advances framework-owned pins, derives repo from origin, and preserves user config.
-cp opencode.json ../opencode.seeded.json
+cp pi.json ../pi.seeded.json
 cp ../old-version .openroutines/version
 replace-line Dockerfile 'ARG OPENROUTINES_VERSION=' 'ARG OPENROUTINES_VERSION=v0.0.0-old'
 replace-line openroutines.yml repo: 'repo: ""'
@@ -16,7 +16,7 @@ exec openroutines version
 cp stdout ../version
 cmp .openroutines/version ../version
 exec sh -c 'grep -Fx "ARG OPENROUTINES_VERSION=$(cat "$1")" "$2"' sh ../version Dockerfile
-cmp opencode.json ../opencode.seeded.json
+cmp pi.json ../pi.seeded.json
 grep '^repo: https://github.com/acme/acceptance-agent$' openroutines.yml
 
 # Check rejects drift between the pin file and deploy image.
@@ -33,26 +33,20 @@ fake/model
 not-a-real-key
 -- old-version --
 v0.0.0-old
--- opencode.json --
+-- pi.json --
 {
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "skill": {
-      "*": "deny"
-    },
-    "question": "deny"
-  },
-  "provider": {
+  "providers": {
     "acceptance_gateway": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "https://gateway.example.invalid/compat" }
+      "api": "openai-completions",
+      "baseUrl": "https://gateway.example.invalid/compat"
     }
   },
-  "mcp": {
+  "mcpServers": {
     "reporter_feed": {
-      "type": "remote",
       "url": "https://mcp.example.invalid/feed",
-      "headers": { "Authorization": "Bearer {env:REPORTER_TOKEN}" }
+      "headers": {
+        "Authorization": "Bearer '+chr(36)+'{REPORTER_TOKEN}"
+      }
     }
   }
 }

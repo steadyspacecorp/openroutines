@@ -26,7 +26,7 @@ Plenty of tools will run a prompt on a schedule. OpenRoutines helps you run auto
 
 ### 📦 The repo is the agent
 
-Everything your agent is -- routines, skills, knowledge, encrypted credentials -- lives in one git repository that deploys as one Docker container. Routines are markdown files: frontmatter declares the scope, the body is the prompt. It runs anywhere a container runs -- a VPS, Fly, Render, your homelab -- with no database, queue, or secrets platform behind it, on any model provider opencode supports. Every run is [confined in a sandbox](https://openroutines.dev/docs/deploying/#run-sandbox) with nothing to pass and nothing to configure. Simple, easy to reason about, shipped like the rest of your software.
+Everything your agent is -- routines, skills, knowledge, encrypted credentials -- lives in one git repository that deploys as one Docker container. Routines are markdown files: frontmatter declares the scope, the body is the prompt. It runs anywhere a container runs -- a VPS, Fly, Render, your homelab -- with no database, queue, or secrets platform behind it, on any model provider Pi supports. Every run is [confined in a sandbox](https://openroutines.dev/docs/deploying/#run-sandbox) with nothing to pass and nothing to configure. Simple, easy to reason about, shipped like the rest of your software.
 
 ### 🤝 A teammate, not a black box
 
@@ -52,11 +52,39 @@ openroutines routines run doc-drift    # runs locally in the production containe
 
 The full walkthrough -- install, configuration, models, your first routine -- is in [Getting started](https://openroutines.dev/docs/getting-started/).
 
+## Pi runtime
+
+Pi 1.12.0 runs each attempt with a disposable home and an explicit tool list.
+The Docker image pins the Linux binary by architecture and verifies its checksum.
+For native development install the same version of [Pi](https://pi.dev/).
+Keep the model in `openroutines.yml` or routine frontmatter, for example `openrouter/org/model`.
+The runner splits at the first slash and passes the provider and model separately.
+
+For an existing agent, install a release containing this change and run `openroutines update` followed by `openroutines check`.
+Review the generated `pi.json`, image and framework pin together before deploying.
+The updater imports the baseline policy, remote MCP entries, provider headers, compatible gateways and OpenRouter routing from the previous configuration.
+It leaves the original file intact and never overwrites an existing `pi.json`.
+Unsupported custom policy or provider settings stop migration for manual review.
+Rolling back requires reverting the agent update and restoring the matching CLI version.
+
+`pi.json` contains [Pi provider definitions](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/models.md) under `providers` and [MCP server definitions](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/mcp.md) under `mcpServers`.
+Use `openroutines credentials set` for provider keys and reference granted credentials in headers as `Bearer ${TOKEN_NAME}`.
+The runner stages only the selected provider, explicitly granted servers and named skills.
+MCP tools use Pi's `mcp__server__tool` names.
+The `websearch` grant exposes Exa's search tool over MCP and `webfetch` enables a bounded HTTP reader.
+Review hardcoded skill paths and tool names in older prompts.
+Knowledge summaries get read, grep, find and ls only.
+
+Successful runs require a final assistant stop, an agent end, non-aborted settlement and a clean exit.
+Pi's JSON events provide the attempt's usage and optional session export without a second model process.
+Exports contain a `messages` array of Pi messages and use the attempt ID in the filename.
+Treat session storage as sensitive.
+Individual events over 32 MiB fail the attempt and transcripts over 32 MiB skip export.
+
 ## Run diagnostics
 
 Local Docker rehearsals (`openroutines routines run <name> --rehearse`) default to 2048 MiB per container, with no additional swap allowance.
 Set `OPENROUTINES_REHEARSAL_MEMORY_MB` to a positive whole number of MiB (minimum 6) to change that limit.
-The limit also covers rehearsal session export.
 Ordinary local runs, native mode and deployed agents keep their existing limits.
 
 The CLI shows available resource measurements for the model process, and settled attempts store them under `resources` in `knowledge/runs.jsonl`.

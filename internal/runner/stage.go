@@ -24,16 +24,16 @@ import (
 )
 
 type PreparedAttempt struct {
-	agentDir     string
-	routine      *routine.Routine
-	attempt      Attempt
-	model        string
-	timeout      time.Duration
-	secrets      *runSecrets
-	workspace    *AttemptWorkspace
-	tempDir      string
-	env          []string
-	opencodeArgs []string
+	agentDir  string
+	routine   *routine.Routine
+	attempt   Attempt
+	model     string
+	timeout   time.Duration
+	secrets   *runSecrets
+	workspace *AttemptWorkspace
+	tempDir   string
+	env       []string
+	piArgs    []string
 
 	rehearse bool
 	echo     io.Writer
@@ -59,7 +59,7 @@ func Stage(dir string, agent *config.Agent, r *routine.Routine, attempt Attempt,
 	if timeout != declared {
 		r.Log().Warn("declared timeout capped by max_timeout", "run_id", attempt.RunID, "declared", declared, "effective", timeout)
 	}
-	oc, err := config.LoadOpenCode(dir)
+	pi, err := config.LoadPi(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,8 @@ func Stage(dir string, agent *config.Agent, r *routine.Routine, attempt Attempt,
 	if err := copyDeclaredSkills(dir, workspaceRoot, r.Frontmatter.Skills); err != nil {
 		return nil, err
 	}
-	if err := applyDeclaredMCP(workspaceRoot, r.Frontmatter.MCP); err != nil {
+	piArgs, err := preparePi(workspaceRoot, pi, r, model, attempt.ReadOnly)
+	if err != nil {
 		return nil, err
 	}
 	if err := func() error {
@@ -148,7 +149,7 @@ func Stage(dir string, agent *config.Agent, r *routine.Routine, attempt Attempt,
 	}(); err != nil {
 		return nil, err
 	}
-	if err := writeAgentDefinition(workspaceRoot, agent, r, oc.MCPServers(), attempt); err != nil {
+	if err := writeAgentDefinition(workspaceRoot, agent, r, attempt); err != nil {
 		return nil, err
 	}
 	tempDir := filepath.Join(workspaceRoot, ".runtmp")
@@ -161,20 +162,19 @@ func Stage(dir string, agent *config.Agent, r *routine.Routine, attempt Attempt,
 	}
 
 	env := attemptEnv(agent, r, attempt, secrets)
-	opencodeArgs := attemptArgs(r, model)
 
 	ok = true
 	return &PreparedAttempt{
-		agentDir:     dir,
-		routine:      r,
-		attempt:      attempt,
-		model:        model,
-		timeout:      timeout,
-		secrets:      secrets,
-		workspace:    workspace,
-		tempDir:      tempDir,
-		env:          env,
-		opencodeArgs: opencodeArgs,
+		agentDir:  dir,
+		routine:   r,
+		attempt:   attempt,
+		model:     model,
+		timeout:   timeout,
+		secrets:   secrets,
+		workspace: workspace,
+		tempDir:   tempDir,
+		env:       env,
+		piArgs:    piArgs,
 	}, nil
 }
 
@@ -187,9 +187,6 @@ func attemptEnv(agent *config.Agent, r *routine.Routine, attempt Attempt, secret
 	}
 	if !attempt.ScheduledFor.IsZero() {
 		env = append(env, "OPENROUTINES_SCHEDULED_FOR="+attempt.ScheduledFor.Format(time.RFC3339))
-	}
-	if r.Frontmatter.Websearch {
-		env = append(env, "OPENCODE_ENABLE_EXA=1")
 	}
 	if !attempt.CoveredThrough.IsZero() {
 		env = append(env, "OPENROUTINES_COVERED_THROUGH="+attempt.CoveredThrough.Format(time.RFC3339))
@@ -206,21 +203,9 @@ func attemptEnv(agent *config.Agent, r *routine.Routine, attempt Attempt, secret
 	return env
 }
 
-func attemptArgs(r *routine.Routine, model string) []string {
-	opencodeArgs := []string{
-		"--print-logs", "--log-level=" + logging.Level.Level().String(),
-		"run", "--agent", "routine", "-m", model,
-	}
-	if r.Frontmatter.Effort != "" {
-		opencodeArgs = append(opencodeArgs, "--variant", r.Frontmatter.Effort)
-	}
-	opencodeArgs = append(opencodeArgs, r.Body)
-	return opencodeArgs
-}
-
 func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, returnedWorkspace *AttemptWorkspace, err error) {
 	r, attempt, workspace := p.routine, p.attempt, p.workspace
-	opencodeArgs := p.opencodeArgs
+	piArgs := p.piArgs
 	model, timeout, secrets := p.model, p.timeout, p.secrets
 	defer secrets.release()
 	ok := false
@@ -230,26 +215,28 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 		}
 	}()
 
-	if p.echo == nil {
-		opencodeArgs = append(slices.Clip(opencodeArgs), "--format", "json")
-	}
-
 	runtime, err := p.runtime()
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd, err := runtime.run(opencodeArgs)
+	cmd, err := runtime.run(piArgs)
 	if err != nil {
 		return nil, nil, err
 	}
-	oclog := logging.NewPassthrough(slog.String("routine", r.Name), slog.String("run_id", attempt.RunID))
-	errOut := scrub.NewWriter(oclog)
+	piLog := logging.NewPassthrough(slog.String("routine", r.Name), slog.String("run_id", attempt.RunID))
+	var diagnostics tailBuffer
+	errOut := scrub.NewWriter(io.MultiWriter(piLog, &diagnostics))
 	cmd.Stderr = errOut
 	var out *scrub.Writer
 	if p.echo != nil {
 		out = scrub.NewWriter(p.echo)
-		cmd.Stdout = out
 	}
+	stream := &piStream{export: os.Getenv(EnvSessionDir) != ""}
+	if out != nil {
+		stream.echo = out
+	}
+	cmd.Stdin = strings.NewReader(r.Body)
+	cmd.Stdout = stream
 	cmd.WaitDelay = pipeDrainDeadline
 
 	attemptLog := r.Log().With("run_id", attempt.RunID)
@@ -295,6 +282,7 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 	}
 	result.Duration = time.Since(started).Round(time.Millisecond)
 	stopMonitoring()
+	capture := stream.finish()
 	monitor.finish(cmd.ProcessState, started, result)
 	if result.Resources != nil {
 		attemptLog.Info("attempt resources", "usage", FormatResources(result.Resources))
@@ -303,31 +291,24 @@ func (p *PreparedAttempt) Run(ctx context.Context) (result *AttemptResult, retur
 		out.Flush()
 	}
 	errOut.Flush()
-	oclog.Flush()
+	piLog.Flush()
 
-	var capture Capture
-	sessions, fetchErr := fetchSessions(runtime.exec, attemptLog)
-	if fetchErr != nil {
-		attemptLog.Warn("session history unavailable -- no usage recorded, the session-outcome check did not run, and sessions were not exported", "error", fetchErr)
-	} else {
-		capture = captureSessions(sessions, attemptLog)
-		exportSessions(sessions, r.Name, attempt.RunID, attemptLog)
-	}
-
+	stream.persist(r.Name, attempt.RunID, attempt.ID(), attemptLog)
 	result.Model = model
 	result.Effort = r.Frontmatter.Effort
 	result.Usage = capture.Usage
-	// opencode exits 0 even when its agent loop died mid-turn; the session
+	// pi exits 0 even when its agent loop died mid-turn; the session
 	// record decides whether the run actually finished.
 	if result.Outcome == Completed && capture.Failure != "" {
 		result.Outcome = Crashed
 		result.Hint = capture.Failure
 	}
-	if result.Outcome == Crashed && authFailurePattern.MatchString(capture.Failure) {
+	failure := capture.Failure + "\n" + diagnostics.String()
+	if result.Outcome == Crashed && authFailurePattern.MatchString(failure) {
 		provider, _, _ := strings.Cut(model, "/")
 		_, injected := secrets.env[strings.ToUpper(creds.ProviderKeyName(provider))]
 		result.Hint = authHint(p.agentDir, model, injected)
-	} else if result.Outcome == Crashed && isModelNotFound(capture.Failure) {
+	} else if result.Outcome == Crashed && isModelNotFound(failure) {
 		provider, _, _ := strings.Cut(model, "/")
 		_, injected := secrets.env[strings.ToUpper(creds.ProviderKeyName(provider))]
 		result.Hint = modelNotFoundHint(model, injected, secrets.credentialErr)

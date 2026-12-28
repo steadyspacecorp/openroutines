@@ -5,5 +5,5 @@ knowledge/
 *.pem
 id_*
 *deploy_key*
-.opencode/
+.pi/
 .openroutines-tmp/

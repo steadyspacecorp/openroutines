@@ -15,7 +15,7 @@ import (
 	"github.com/steadyspacecorp/openroutines/internal/routine"
 )
 
-// A native-mode attempt whose opencode is a shell script. The script's
+// A native-mode attempt whose pi is a shell script. The script's
 // descendants must not hold the run's output pipes, or Wait blocks on the
 // drain deadline instead of the leader's exit.
 func stageFakeRun(t *testing.T, timeout, script string) *PreparedAttempt {
@@ -29,7 +29,7 @@ func stageFakeRun(t *testing.T, timeout, script string) *PreparedAttempt {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeBin(t, "opencode", "#!/bin/sh\nif [ \"$1\" = session ]; then printf '[]'; exit 0; fi\n"+script)
+	fakeBin(t, "pi", "#!/bin/sh\n"+script)
 	t.Setenv("OPENROUTINES_NATIVE", "1")
 	r := &routine.Routine{Name: "stuck", Frontmatter: routine.Frontmatter{Timeout: timeout, Teamwork: routine.TeamworkOff}, Body: "hang"}
 	prepared, err := Stage(dir, cfg, r, Attempt{RunID: "run_stuck", Number: 1, SnapshotDir: t.TempDir(), ReadOnly: true}, &sync.Mutex{})

@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"encoding/json"
 	"github.com/steadyspacecorp/openroutines/internal/config"
 	"github.com/steadyspacecorp/openroutines/internal/routine"
 	"io/fs"
@@ -11,68 +10,11 @@ import (
 	"testing"
 )
 
-func genDef(t *testing.T, attempt Attempt, fm ...routine.Frontmatter) string {
-	t.Helper()
-	ws := t.TempDir()
-	agent := &config.Agent{Name: "a", Instructions: "d"}
-	front := routine.Frontmatter{Skills: []string{"s1"}}
-	if len(fm) > 0 {
-		front = fm[0]
-	}
-	r := &routine.Routine{Name: "x", Frontmatter: front}
-	if err := writeAgentDefinition(ws, agent, r, nil, attempt); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "routine.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
-func TestReadOnlyDefinitionDeniesActingAndMutationTools(t *testing.T) {
-	def := genDef(t, Attempt{ReadOnly: true})
-	for _, want := range []string{"\"*\": deny", "read: allow", "glob: allow", "grep: allow", "webfetch: deny", "websearch: deny"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("read-only definition missing %q:\n%s", want, def)
-		}
-	}
-}
-
-func TestRunDefinitionAllowsActing(t *testing.T) {
-	def := genDef(t, Attempt{RunID: "run_t"})
-	if strings.Contains(def, "bash: deny") {
-		t.Fatalf("run definition wrongly denies acting:\n%s", def)
-	}
-	if !strings.Contains(def, `"*": deny`) || !strings.Contains(def, `"s1": allow`) {
-		t.Fatalf("skill scoping missing:\n%s", def)
-	}
-}
-
-func TestWebAccessDeniedByDefault(t *testing.T) {
-	def := genDef(t, Attempt{RunID: "run_t"})
-	for _, want := range []string{"webfetch: deny", "websearch: deny"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("definition missing %q:\n%s", want, def)
-		}
-	}
-}
-
-func TestWebAccessOptIn(t *testing.T) {
-	fm := routine.Frontmatter{Webfetch: true, Websearch: true}
-	def := genDef(t, Attempt{RunID: "run_t"}, fm)
-	for _, want := range []string{"webfetch: allow", "websearch: allow"} {
-		if !strings.Contains(def, want) {
-			t.Fatalf("opted-in definition missing %q:\n%s", want, def)
-		}
-	}
-}
-
 func TestBuildWorkspaceAllowList(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		"openroutines.yml":  "name: t\n",
-		"opencode.json":     "{}",
+		"pi.json":           "{}",
 		"routines/daily.md": "---\nschedule: \"0 9 * * *\"\n---\nwork",
 		".openroutines/plugins/demo/routines/plugin-daily.md": "---\nschedule: \"0 10 * * *\"\n---\nplugin work",
 		".openroutines/credentials.yml.enc":                   "ORV1:ciphertext",
@@ -101,7 +43,7 @@ func TestBuildWorkspaceAllowList(t *testing.T) {
 	if err := buildWorkspace(dir, workspace, "daily"); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"openroutines.yml", "opencode.json", "routines/daily.md", "routines/plugin-daily.md"} {
+	for _, f := range []string{"openroutines.yml", "routines/daily.md", "routines/plugin-daily.md"} {
 		if _, err := os.Stat(filepath.Join(workspace, f)); err != nil {
 			t.Errorf("%s should travel into the workspace: %v", f, err)
 		}
@@ -110,7 +52,7 @@ func TestBuildWorkspaceAllowList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"openroutines.yml": true, "opencode.json": true, "routines": true}
+	allowed := map[string]bool{"openroutines.yml": true, "routines": true}
 	for _, e := range entries {
 		if !allowed[e.Name()] {
 			t.Errorf("%s leaked into the run workspace", e.Name())
@@ -163,80 +105,16 @@ func TestBuildWorkspaceIsolatesOtherRoutinesParseErrors(t *testing.T) {
 	}
 }
 
-func TestApplyDeclaredMCPFiltersUngrantedServers(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{
-		"openroutines.yml":  "name: t\n",
-		"opencode.json":     `{"mcp":{"steady":{"type":"remote","url":"https://example.com/mcp"},"other":{"type":"remote","url":"https://example.org/mcp"}},"provider":{"openrouter":{"options":{"baseURL":"https://example.net/v1"}}}}`,
-		"routines/daily.md": "---\nschedule: \"0 9 * * *\"\n---\nwork",
-	}
-	for name, content := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	load := func(workspace string) map[string]any {
-		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(workspace, "opencode.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var cfg map[string]any
-		if err := json.Unmarshal(raw, &cfg); err != nil {
-			t.Fatal(err)
-		}
-		return cfg
-	}
-
-	workspace := t.TempDir()
-	if err := buildWorkspace(dir, workspace, "daily"); err != nil {
-		t.Fatal(err)
-	}
-	if err := applyDeclaredMCP(workspace, []string{"steady"}); err != nil {
-		t.Fatal(err)
-	}
-	cfg := load(workspace)
-	mcp, _ := cfg["mcp"].(map[string]any)
-	if _, ok := mcp["steady"]; !ok {
-		t.Error("the granted server must travel into the workspace config")
-	}
-	if _, ok := mcp["other"]; ok {
-		t.Error("an ungranted server must not travel into the workspace config")
-	}
-	if _, ok := cfg["provider"]; !ok {
-		t.Error("blocks other than mcp must pass through")
-	}
-
-	bare := t.TempDir()
-	if err := buildWorkspace(dir, bare, "daily"); err != nil {
-		t.Fatal(err)
-	}
-	if err := applyDeclaredMCP(bare, nil); err != nil {
-		t.Fatal(err)
-	}
-	cfg = load(bare)
-	if _, ok := cfg["mcp"]; ok {
-		t.Error("a run with no MCP grants gets no mcp block at all")
-	}
-	if _, ok := cfg["provider"]; !ok {
-		t.Error("blocks other than mcp must pass through")
-	}
-}
-
 func TestInstructionRendering(t *testing.T) {
 	agent := &config.Agent{Name: "test-agent", Instructions: "Tests things"}
 	render := func(fm routine.Frontmatter) string {
 		t.Helper()
 		ws := t.TempDir()
 		r := &routine.Routine{Name: "sample", Frontmatter: fm}
-		if err := writeAgentDefinition(ws, agent, r, nil, Attempt{RunID: "run_x"}); err != nil {
+		if err := writeAgentDefinition(ws, agent, r, Attempt{RunID: "run_x"}); err != nil {
 			t.Fatal(err)
 		}
-		raw, err := os.ReadFile(filepath.Join(ws, ".opencode", "agents", "routine.md"))
+		raw, err := os.ReadFile(filepath.Join(ws, systemPromptPath))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +200,7 @@ func TestCopyDeclaredSkillsPreservesExecutableFiles(t *testing.T) {
 		"SKILL.md": 0o644,
 		"run.sh":   0o755,
 	} {
-		if err := os.WriteFile(filepath.Join(skillDir, path), []byte("---\nname: demo\ndescription: demo\n---\n"), mode); err != nil {
+		if err := os.WriteFile(filepath.Join(skillDir, path), []byte("---\nname: demo\ndescription: demo\n---\nrun .opencode/skills/demo/run.sh\n"), mode); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -330,11 +208,15 @@ func TestCopyDeclaredSkillsPreservesExecutableFiles(t *testing.T) {
 	if err := copyDeclaredSkills(agent, workspace, []string{"demo"}); err != nil {
 		t.Fatal(err)
 	}
+	raw, err := os.ReadFile(filepath.Join(workspace, "skills", "demo", "SKILL.md"))
+	if err != nil || !strings.Contains(string(raw), "run skills/demo/run.sh") {
+		t.Fatal("old helper path survived in staged skill")
+	}
 	for path, want := range map[string]fs.FileMode{
 		"SKILL.md": 0o644,
 		"run.sh":   0o755,
 	} {
-		info, err := os.Stat(filepath.Join(workspace, ".opencode", "skills", "demo", path))
+		info, err := os.Stat(filepath.Join(workspace, "skills", "demo", path))
 		if err != nil {
 			t.Fatal(err)
 		}

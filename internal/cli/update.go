@@ -52,6 +52,13 @@ func cmdUpdate(args []string) int {
 		fmt.Printf("Already at %s. (update targets the version of the openroutines binary you run -- install a newer binary first.)\n", target)
 		return 0
 	}
+	created, err := config.MigratePi(dir)
+	if err != nil {
+		return fail(err)
+	}
+	if created {
+		fmt.Println("Created pi.json. Review provider and MCP settings before deploying. The original config was left untouched.")
+	}
 	if target == "v0.0.0-dev" {
 		fmt.Println("warning: this is a development build of OpenRoutines -- updating the agent to an unreleased version")
 	}

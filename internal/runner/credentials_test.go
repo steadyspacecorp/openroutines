@@ -137,8 +137,8 @@ func TestResolveCredentialsReleasesDerivedMaterialOnFailure(t *testing.T) {
 
 func TestAuthHintNamesProviderEndpointAndCredential(t *testing.T) {
 	dir := t.TempDir()
-	cfg := `{"provider":{"my_gateway":{"options":{"baseURL":"https://gateway.example.com/v1/compat"}}}}`
-	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(cfg), 0o644); err != nil {
+	cfg := `{"providers":{"my_gateway":{"baseUrl":"https://gateway.example.com/v1/compat"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "pi.json"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,8 +199,8 @@ func TestModelNotFoundHintIncludesCredentialLoadFailure(t *testing.T) {
 }
 
 func TestModelNotFoundClassificationIsSpecific(t *testing.T) {
-	if !isModelNotFound("ProviderModelNotFoundError: anthropic/claude-x") {
-		t.Fatal("ProviderModelNotFoundError was not classified")
+	if !isModelNotFound(`Error: Unknown provider "fixture".`) {
+		t.Fatal("missing Pi provider was not classified")
 	}
 	for _, failure := range []string{"unknown model response shape", "model not found in cache"} {
 		if isModelNotFound(failure) {

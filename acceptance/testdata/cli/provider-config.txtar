@@ -4,12 +4,12 @@ cd agent
 stdin ../configure.in
 exec openroutines configure
 replace-line openroutines.yml repo: 'repo: https://github.com/acme/acceptance-agent'
-cp ../opencode.json opencode.json
+cp ../pi.json pi.json
 
 # Provider definitions are legitimate user configuration, but unreferenced ids are flagged.
 exec openroutines check
-! stdout 'opencode.json contains'
-stdout 'provider "acceptance_gateway" in opencode.json is not referenced'
+! stdout 'pi.json contains'
+stdout 'provider "acceptance_gateway" in pi.json is not referenced'
 
 -- configure.in --
 acceptance-agent
@@ -18,26 +18,20 @@ ci@example.invalid
 UTC
 fake/model
 not-a-real-key
--- opencode.json --
+-- pi.json --
 {
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "skill": {
-      "*": "deny"
-    },
-    "question": "deny"
-  },
-  "provider": {
+  "providers": {
     "acceptance_gateway": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "https://gateway.example.invalid/compat" }
+      "api": "openai-completions",
+      "baseUrl": "https://gateway.example.invalid/compat"
     }
   },
-  "mcp": {
+  "mcpServers": {
     "reporter_feed": {
-      "type": "remote",
       "url": "https://mcp.example.invalid/feed",
-      "headers": { "Authorization": "Bearer {env:REPORTER_TOKEN}" }
+      "headers": {
+        "Authorization": "Bearer '+chr(36)+'{REPORTER_TOKEN}"
+      }
     }
   }
 }

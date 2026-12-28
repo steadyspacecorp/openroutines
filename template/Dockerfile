@@ -7,7 +7,7 @@
 #   bubblewrap -- builds the pinned bwrap the run sandbox uses; nothing else
 #                 from it reaches the image.
 #
-#   base    -- OS packages and common tools, pinned bwrap and opencode, the agent user.
+#   base    -- OS packages and common tools, pinned bwrap and Pi, the agent user.
 #
 #   runtime -- base, as the agent user. `openroutines routines run/test` executes
 #              the model process in this stage with the run workspace mounted;
@@ -56,11 +56,18 @@ RUN apt-get update \
     && useradd -m -u 10001 agent
 COPY --from=bubblewrap /tmp/build/bwrap /usr/local/bin/bwrap
 
-# opencode's installer only targets $HOME, so relocate the binary to the system path.
-ARG OPENCODE_VERSION=1.18.3
-RUN curl -fsSL https://opencode.ai/install | bash -s -- --version ${OPENCODE_VERSION} --no-modify-path \
-    && install -m 0755 -o root -g root /root/.opencode/bin/opencode /usr/local/bin/opencode \
-    && rm -rf /root/.opencode
+ARG PI_VERSION=1.12.0
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) arch=x64; sha=993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966 ;; \
+      arm64) arch=arm64; sha=5c3c02ebf6df79153b7dba9642b57f42868e00bc6439f43c258b80bb6ac270b7 ;; \
+      *) exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/earendil-works/pi/releases/download/v$PI_VERSION/pi-linux-$arch.tar.gz" -o /tmp/pi.tar.gz \
+    && echo "$sha  /tmp/pi.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/pi.tar.gz -C /opt --no-same-owner \
+    && ln -s /opt/pi/pi /usr/local/bin/pi \
+    && rm /tmp/pi.tar.gz
 
 ENV OPENROUTINES_IN_CONTAINER=1
 
