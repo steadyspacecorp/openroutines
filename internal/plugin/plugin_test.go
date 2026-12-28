@@ -92,7 +92,7 @@ func TestLoadRefusals(t *testing.T) {
 		extra map[string]string
 		want  string
 	}{
-		"opencode.json":            {map[string]string{"opencode.json": "{}"}, "harness config"},
+		"pi.json":                  {map[string]string{"pi.json": "{}"}, "harness config"},
 		"openroutines.yml":         {map[string]string{"openroutines.yml": "name: x"}, "belongs to the agent"},
 		"legacy openroutines.yaml": {map[string]string{"openroutines.yaml": "name: x"}, "belongs to the agent"},
 		"legacy agent.yaml":        {map[string]string{"agent.yaml": "name: x"}, "belongs to the agent"},
@@ -182,7 +182,7 @@ func TestMCPDeclarationLoadsAndSummarizes(t *testing.T) {
 	for _, want := range []string{
 		"mcp: steady",
 		"MCP server to define: steady -- Steady's MCP server (https://example.test/mcp; auth via credential demo_token)",
-		"opencode.json mcp entry",
+		"pi.json mcpServers entry",
 	} {
 		if !strings.Contains(sum, want) {
 			t.Fatalf("summary missing %q:\n%s", want, sum)

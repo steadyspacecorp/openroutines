@@ -21,32 +21,17 @@ import (
 	"github.com/steadyspacecorp/openroutines/internal/schedule"
 )
 
-const fakeOpencode = `#!/bin/sh
+const fakePi = `#!/bin/sh
 d=$(dirname "$0")
 mode=$(cat "$d/fake-mode" 2>/dev/null || echo ok)
-msg=.home/.local/share/opencode/storage/message/ses_fake/msg_1.json
-# The capture and session-export surface, answered before any run side
-# effect: after the attempt the runner asks for the session list and the
-# export of each session, from the same working directory the run used.
-case "$1" in
-  session) printf '[{"id":"ses_fake"}]'; exit 0 ;;
-  export) printf '{"messages":[{"info":%s}]}' "$(cat "$msg")"; exit 0 ;;
-esac
-# A run invocation: record the argv the runner spawned it with.
 printf '%s\n' "$@" > "$d/argv"
-# Every run leaves the message record a real opencode persists -- the
-# surface export renders, where the runner reads token usage and how the
-# session ended.
-mkdir -p .home/.local/share/opencode/storage/message/ses_fake
-printf '{"role":"assistant","modelID":"fake","finish":"stop","tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":0,"write":0}},"cost":0.01}' \
-  > "$msg"
+if [ "$mode" = stalled ]; then
+  printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse"}}' '{"type":"agent_end"}' '{"type":"agent_settled","aborted":false}'
+  exit 0
+fi
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.01}}}}' '{"type":"agent_end"}' '{"type":"agent_settled","aborted":false}'
 case "$mode" in
   fail) echo "boom" >&2; exit 1 ;;
-  stalled) # The agent loop died on a rejected tool call: the session never
-     # finished its turn, no knowledge was written, and opencode still exits 0.
-     printf '{"role":"assistant","modelID":"fake","finish":"tool-calls","tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":0,"write":0}},"cost":0.01}' \
-       > "$msg"
-     echo "stalled" ;;
   slow) echo "$OPENROUTINES_RUN_ID" >> "$(dirname "$0")/started"
      sleep 3
      mkdir -p knowledge/ledgers
@@ -78,7 +63,7 @@ case "$mode" in
   *) mkdir -p knowledge/ledgers
      echo "ran $OPENROUTINES_RUN_ID $OPENROUTINES_ATTEMPT_ID" >> knowledge/ledgers/fake.md
      echo "done" ;;
-esac
+esac >&2
 `
 
 func agentYAML(tz string) string {
@@ -115,7 +100,7 @@ func fixtureIn(t *testing.T, mode, tz, name, spec string) string {
 	os.WriteFile(filepath.Join(dir, "routines", name+".md"), []byte(
 		fmt.Sprintf("---\nschedule: %q\n---\nDo the fake thing.\n", spec)), 0o644)
 	binDir := t.TempDir()
-	os.WriteFile(filepath.Join(binDir, "opencode"), []byte(fakeOpencode), 0o755)
+	os.WriteFile(filepath.Join(binDir, "pi"), []byte(fakePi), 0o755)
 	os.WriteFile(filepath.Join(binDir, "fake-mode"), []byte(mode+"\n"), 0o644)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("OPENROUTINES_NATIVE", "1")
@@ -262,8 +247,8 @@ func TestSupervisedRunAsksForJSONEvents(t *testing.T) {
 	s.tickWait(ctx, t0)
 	s.tickWait(ctx, t0.Add(61*time.Second))
 	argv := readFile(t, filepath.Join(fakeBinDir(), "argv"))
-	if !strings.Contains(argv, "--format\njson") {
-		t.Fatalf("supervised runs must pass --format json, argv:\n%s", argv)
+	if !strings.Contains(argv, "--mode\njson") {
+		t.Fatalf("supervised runs must pass --mode json, argv:\n%s", argv)
 	}
 }
 
@@ -301,11 +286,11 @@ func TestRegisterThenRunAdvancesWatermark(t *testing.T) {
 		t.Fatalf("run record missing: %q", records)
 	}
 
-	stored, err := filepath.Glob(filepath.Join(sessionDir, "*_every-minute_run_*_ses_fake.json"))
+	stored, err := filepath.Glob(filepath.Join(sessionDir, "*_every-minute_run_*_pi_attempt_*.json"))
 	if err != nil || len(stored) != 1 {
 		t.Fatalf("expected one exported session, got %v (%v)", stored, err)
 	}
-	if got := readFile(t, stored[0]); !strings.Contains(got, `"finish":"stop"`) {
+	if got := readFile(t, stored[0]); !strings.Contains(got, `"stopReason":"stop"`) {
 		t.Fatalf("stored session data does not match what the run wrote: %q", got)
 	}
 }
@@ -326,7 +311,7 @@ func TestSessionThatEndedMidTurnIsNotCompleted(t *testing.T) {
 	if !strings.Contains(records, `"outcome":"crashed"`) {
 		t.Fatalf("run record should be crashed: %q", records)
 	}
-	if !strings.Contains(records, "tool-calls") {
+	if !strings.Contains(records, "toolUse") {
 		t.Errorf("the run record should carry why the session failed: %q", records)
 	}
 	st := loadState(t, s)
@@ -500,7 +485,7 @@ func TestFailedAttemptDiagnosticsPassThrough(t *testing.T) {
 		sessions := t.TempDir()
 		t.Setenv(runner.EnvSessionDir, sessions)
 		failOnce(t).Expect("boom routine=every-minute run_id=run_")
-		stored, err := filepath.Glob(filepath.Join(sessions, "*_every-minute_run_*_ses_fake.json"))
+		stored, err := filepath.Glob(filepath.Join(sessions, "*_every-minute_run_*_pi_attempt_*.json"))
 		if err != nil || len(stored) != 1 {
 			t.Fatalf("the failed attempt's sessions should have landed, got %v (%v)", stored, err)
 		}

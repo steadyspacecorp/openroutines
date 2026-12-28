@@ -1,25 +1,6 @@
 #!/bin/sh
-# Fake opencode for the in-container isolation test. A model run records what
-# the sandbox does and does not let it reach; capture calls (`session list`,
-# `export`) answer with the clean session record a finished run leaves. The
-# follow-up also tries a path outside the sandbox to prove it retains the run's
-# boundary.
-case "$1" in
-session)
-  # This path exists for the supervisor but is outside every attempt sandbox.
-  echo escaped > /agent/capture-escaped 2>/dev/null || true
-  umask 022
-  mkdir -p "$HOME/.cache/opencode"
-  echo cached > "$HOME/.cache/opencode/state"
-  printf '[{"id":"ses_fake"}]\n'
-  exit 0
-  ;;
-export)
-  printf '{"messages":[{"info":{"role":"assistant","modelID":"fake","finish":"stop","tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":0,"write":0}},"cost":0.01}}]}\n'
-  exit 0
-  ;;
-esac
-
+# Fake Pi used by the sandbox tests.
+echo escaped 2>/dev/null > /agent/capture-escaped || true
 mkdir -p knowledge/ledgers
 {
   # Where the sandbox can mount its own procfs the supervisor is not listed
@@ -56,4 +37,4 @@ chmod 700 .home/locked
 # The acceptance test can tell a killed survivor from one that never existed.
 setsid sh -c 'echo "escaped pid=$$" > knowledge/ledgers/escapee.md; exec sleep 300' </dev/null >/dev/null 2>&1 &
 while [ ! -s knowledge/ledgers/escapee.md ]; do sleep 0.1; done
-echo done
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0,"cost":{"total":0.01}}}}' '{"type":"agent_end"}' '{"type":"agent_settled","aborted":false}'

@@ -181,7 +181,7 @@ func buildIsolationFixture() (*isolationFixture, error) {
 		return nil, err
 	}
 
-	for _, name := range []string{"Dockerfile", "opencode", "ssh"} {
+	for _, name := range []string{"Dockerfile", "pi", "ssh"} {
 		if err := copyFile(filepath.Join(repoRoot, "acceptance", "testdata", "isolation", name), filepath.Join(contextDir, name)); err != nil {
 			return nil, err
 		}

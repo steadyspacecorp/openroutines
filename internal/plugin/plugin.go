@@ -72,7 +72,7 @@ var benignRoot = map[string]bool{
 }
 
 var forbidden = map[string]string{
-	"opencode.json":     "opencode.json is the agent's harness config -- a plugin granting itself permissions or endpoints is exactly what the allow-list exists to stop",
+	"pi.json":           "pi.json is the agent's harness config -- a plugin granting itself permissions or endpoints is exactly what the allow-list exists to stop",
 	"openroutines.yml":  "openroutines.yml belongs to the agent; credential metadata and variables are declared in PLUGIN.md and printed as next steps",
 	"openroutines.yaml": "openroutines.yaml (a legacy config name) belongs to the agent; declare needs in PLUGIN.md",
 	"agent.yaml":        "agent.yaml (a legacy config name) belongs to the agent; declare needs in PLUGIN.md",
@@ -213,7 +213,7 @@ func (p *Plugin) Summary() string {
 		if m.Credential != "" {
 			w("; auth via credential %s", m.Credential)
 		}
-		w(") -- needs an opencode.json mcp entry\n")
+		w(") -- needs a pi.json mcpServers entry\n")
 	}
 	for _, s := range p.Stubs {
 		w("Ledger stub: %s\n", s)

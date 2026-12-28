@@ -12,13 +12,13 @@ import (
 	"github.com/steadyspacecorp/openroutines/internal/routine"
 )
 
-var authFailurePattern = regexp.MustCompile(`(?i)invalid x-api-key|api key is invalid|invalid api key|incorrect api key|401 unauthorized|authentication_error|missing.{0,20}api key|error:\s*unauthorized|invalid bearer token`)
+var authFailurePattern = regexp.MustCompile(`(?i)no api key found for|invalid x-api-key|api key is invalid|invalid api key|incorrect api key|401 unauthorized|authentication_error|missing.{0,20}api key|error:\s*unauthorized|invalid bearer token`)
 
 func authHint(dir, model string, injected bool) string {
 	provider, _, _ := strings.Cut(model, "/")
 	keyName := creds.ProviderKeyName(provider)
 	endpoint := provider
-	if oc, err := config.LoadOpenCode(dir); err == nil {
+	if oc, err := config.LoadPi(dir); err == nil {
 		if u := oc.ProviderBaseURL(provider); u != "" {
 			endpoint = provider + " at " + u
 		}
@@ -42,7 +42,7 @@ func modelNotFoundHint(model string, injected bool, credentialErr error) string 
 }
 
 func isModelNotFound(failure string) bool {
-	return strings.Contains(failure, "ProviderModelNotFoundError")
+	return strings.Contains(failure, `Unknown provider "`) || strings.Contains(failure, "No models available.")
 }
 
 type runSecrets struct {
