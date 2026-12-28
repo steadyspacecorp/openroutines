@@ -45,6 +45,10 @@ func (p *PreparedAttempt) runtime() (attemptRuntime, error) {
 		if _, err := exec.LookPath("docker"); err != nil {
 			return nil, fmt.Errorf("docker is required to run routines -- the model process executes in a container (see README prerequisites); contributors with opencode installed locally can set OPENROUTINES_NATIVE=1")
 		}
+		memory, err := rehearsalMemory(p.rehearse)
+		if err != nil {
+			return nil, err
+		}
 		image := runtimeImageTag(p.agentDir)
 		if err := ensureRuntimeImage(p.agentDir, image); err != nil {
 			return nil, err
@@ -60,6 +64,7 @@ func (p *PreparedAttempt) runtime() (attemptRuntime, error) {
 		return containerRuntime{
 			workspace: p.workspace.root,
 			image:     image,
+			memory:    memory,
 			name:      "openroutines-" + p.attempt.RunID,
 			env:       p.env,
 		}, nil
@@ -188,6 +193,7 @@ func (n nativeRuntime) exec(args ...string) ([]byte, error) {
 
 type containerRuntime struct {
 	workspace string
+	memory    string
 	image     string
 	name      string
 	env       []string
@@ -212,13 +218,17 @@ func (c containerRuntime) run(ocArgs []string) (*exec.Cmd, error) {
 }
 
 func (c containerRuntime) workspaceArgs() []string {
-	return []string{
+	args := []string{
 		"-v", c.workspace + ":/work",
 		"-w", "/work",
 		"-e", "HOME=/work/" + attemptHomeName,
 		"-e", "XDG_DATA_HOME=/work/" + attemptHomeName + "/.local/share",
 		"-e", "TMPDIR=/work/.runtmp",
 	}
+	if c.memory != "" {
+		args = append(args, "--memory", c.memory, "--memory-swap", c.memory)
+	}
+	return args
 }
 
 func (c containerRuntime) kill(cmd *exec.Cmd, done chan error, log *slog.Logger) {

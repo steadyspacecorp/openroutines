@@ -52,6 +52,23 @@ openroutines routines run doc-drift    # runs locally in the production containe
 
 The full walkthrough -- install, configuration, models, your first routine -- is in [Getting started](https://openroutines.dev/docs/getting-started/).
 
+## Run diagnostics
+
+Local Docker rehearsals (`openroutines routines run <name> --rehearse`) default to 2048 MiB per container, with no additional swap allowance.
+Set `OPENROUTINES_REHEARSAL_MEMORY_MB` to a positive whole number of MiB (minimum 6) to change that limit.
+The limit also covers rehearsal session export.
+Ordinary local runs, native mode and deployed agents keep their existing limits.
+
+The CLI shows available resource measurements for the model process, and settled attempts store them under `resources` in `knowledge/runs.jsonl`.
+Docker samples the container's cgroup counters, including CPU time, while Linux deployments sample resident memory and swap across the attempt's process tree and use process accounting at exit for CPU time and peak RSS.
+Samples can miss a final spike, and process-tree totals can count shared pages more than once.
+A missing measurement means it was unavailable.
+
+On a failed Docker run, `resources.oom: "container"` means Docker recorded an out-of-memory kill in that attempt's container.
+On Linux, `resources.oom: "system"` means the host's OOM kill counter increased during the attempt.
+Other processes share that counter, so the victim is unknown.
+The original outcome and exit code remain available alongside the evidence.
+
 ## Built by Steady
 
 We built OpenRoutines to run our own operations at [Steady](https://www.runsteady.com). The existing options were all too much or too little: routines locked to one vendor's harness and a single user, personal-assistant frameworks pressed into server duty, whole multi-agent platforms when we wanted one agent with one job. Both extremes carry the same security, durability, and trust problems.

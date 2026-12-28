@@ -80,6 +80,7 @@ func RunManual(dir, name string, options ManualOptions) (result *ManualResult, e
 	if err != nil {
 		return nil, err
 	}
+	prepared.rehearse = options.Rehearse
 	prepared.echo = os.Stdout
 	attemptResult, workspace, err := prepared.Run(context.Background())
 	if err != nil {
@@ -87,7 +88,7 @@ func RunManual(dir, name string, options ManualOptions) (result *ManualResult, e
 	}
 	defer func() { err = errors.Join(err, workspace.Cleanup()) }()
 
-	result = &ManualResult{RunID: attempt.RunID, Outcome: attemptResult.Outcome, ExitCode: attemptResult.ExitCode, Duration: attemptResult.Duration, Hint: attemptResult.Hint}
+	result = &ManualResult{RunID: attempt.RunID, Outcome: attemptResult.Outcome, ExitCode: attemptResult.ExitCode, Duration: attemptResult.Duration, Hint: attemptResult.Hint, Resources: attemptResult.Resources}
 	if options.DiscardKnowledge {
 		return result, nil
 	}

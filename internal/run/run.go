@@ -28,22 +28,31 @@ type Tokens struct {
 	CostReported float64 `json:"-"`
 }
 
+type Resources struct {
+	Source          string `json:"source"`
+	PeakMemoryBytes int64  `json:"peak_memory_bytes,omitempty"`
+	PeakSwapBytes   *int64 `json:"peak_swap_bytes,omitempty"`
+	CPUMS           int64  `json:"cpu_ms,omitempty"`
+	OOM             string `json:"oom,omitempty"`
+}
+
 type Record struct {
-	RunID          string  `json:"run_id"`
-	Routine        string  `json:"routine"`
-	Attempt        int     `json:"attempt"`
-	Outcome        string  `json:"outcome"`
-	RecordedAt     string  `json:"recorded_at"`
-	DurationMS     int64   `json:"duration_ms"`
-	ExitCode       int     `json:"exit_code"`
-	ScheduledFor   string  `json:"scheduled_for"`
-	CoveredThrough string  `json:"covered_through"`
-	Manual         bool    `json:"manual"`
-	Model          string  `json:"model,omitempty"`
-	Effort         string  `json:"effort,omitempty"`
-	Hint           string  `json:"hint,omitempty"`
-	Tokens         *Tokens `json:"tokens,omitempty"`
-	CostReported   float64 `json:"cost_reported,omitempty"`
+	RunID          string     `json:"run_id"`
+	Routine        string     `json:"routine"`
+	Attempt        int        `json:"attempt"`
+	Outcome        string     `json:"outcome"`
+	RecordedAt     string     `json:"recorded_at"`
+	DurationMS     int64      `json:"duration_ms"`
+	ExitCode       int        `json:"exit_code"`
+	ScheduledFor   string     `json:"scheduled_for"`
+	CoveredThrough string     `json:"covered_through"`
+	Manual         bool       `json:"manual"`
+	Model          string     `json:"model,omitempty"`
+	Effort         string     `json:"effort,omitempty"`
+	Hint           string     `json:"hint,omitempty"`
+	Tokens         *Tokens    `json:"tokens,omitempty"`
+	Resources      *Resources `json:"resources,omitempty"`
+	CostReported   float64    `json:"cost_reported,omitempty"`
 }
 
 func (r Record) JSON() string {
