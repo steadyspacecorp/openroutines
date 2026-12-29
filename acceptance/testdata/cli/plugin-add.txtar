@@ -3,7 +3,6 @@ exec openroutines new agent
 cd agent
 stdin ../configure.in
 exec openroutines configure
-cp ../opencode.json opencode.json
 
 # Non-interactive installation requires explicit consent.
 ! exec openroutines plugin add $REPO/testdata/plugins/reporter
@@ -11,11 +10,11 @@ stderr 'rerun with --yes'
 ! exists .openroutines/plugins/reporter/routines/reporter-digest.md
 
 # Every synthetic fixture installs under its plugin directory without rewriting user config.
-cp opencode.json ../opencode.pre-plugins.json
+cp openroutines.yml ../openroutines.pre-plugins.yml
 exec openroutines plugin add $REPO/testdata/plugins/reporter --yes
-stdout 'add to opencode.json''s mcp block'
+stdout 'add to openroutines.yml:  mcp: \{ reporter_feed:'
 ! stdout 'trigger: polls'
-cmp opencode.json ../opencode.pre-plugins.json
+cmp openroutines.yml ../openroutines.pre-plugins.yml
 exec openroutines plugin add $REPO/testdata/plugins/toolkit --yes
 exec openroutines plugin add $REPO/testdata/plugins/watcher --yes
 ! stdout 'trigger: polls'
@@ -40,26 +39,3 @@ ci@example.invalid
 UTC
 fake/model
 not-a-real-key
--- opencode.json --
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "skill": {
-      "*": "deny"
-    },
-    "question": "deny"
-  },
-  "provider": {
-    "acceptance_gateway": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "https://gateway.example.invalid/compat" }
-    }
-  },
-  "mcp": {
-    "reporter_feed": {
-      "type": "remote",
-      "url": "https://mcp.example.invalid/feed",
-      "headers": { "Authorization": "Bearer {env:REPORTER_TOKEN}" }
-    }
-  }
-}

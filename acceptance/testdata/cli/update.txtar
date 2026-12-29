@@ -5,18 +5,25 @@ stdin ../configure.in
 exec openroutines configure
 cp ../opencode.json opencode.json
 
-# Update advances framework-owned pins, derives repo from origin, and preserves user config.
-cp opencode.json ../opencode.seeded.json
+# Update advances framework-owned pins, derives repo from origin, and moves what
+# an older agent kept in opencode.json into openroutines.yml.
 cp ../old-version .openroutines/version
 replace-line Dockerfile 'ARG OPENROUTINES_VERSION=' 'ARG OPENROUTINES_VERSION=v0.0.0-old'
 replace-line openroutines.yml repo: 'repo: ""'
 exec git remote add origin git@github.com:acme/acceptance-agent.git
 exec openroutines update
+stdout 'moved mcp server "reporter_feed" to openroutines.yml'
+stdout 'moved provider "acceptance_gateway" base URL to openroutines.yml'
+stdout 'provider "acceptance_gateway" had settings that were NOT carried over'
+stdout 'models.some-model.options.provider.data_collection = "deny"'
 exec openroutines version
 cp stdout ../version
 cmp .openroutines/version ../version
 exec sh -c 'grep -Fx "ARG OPENROUTINES_VERSION=$(cat "$1")" "$2"' sh ../version Dockerfile
-cmp opencode.json ../opencode.seeded.json
+! exists opencode.json
+grep 'url: https://mcp.example.invalid/feed' openroutines.yml
+grep 'credential: reporter_token' openroutines.yml
+grep 'base_url: https://gateway.example.invalid/compat' openroutines.yml
 grep '^repo: https://github.com/acme/acceptance-agent$' openroutines.yml
 
 # Check rejects drift between the pin file and deploy image.
@@ -45,7 +52,8 @@ v0.0.0-old
   "provider": {
     "acceptance_gateway": {
       "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "https://gateway.example.invalid/compat" }
+      "options": { "baseURL": "https://gateway.example.invalid/compat" },
+      "models": { "some-model": { "options": { "provider": { "data_collection": "deny" } } } }
     }
   },
   "mcp": {

@@ -81,7 +81,7 @@ func (v *pluginValidator) validateManifest() {
 			v.badf("mcp server %q needs a description -- someone has to know what they are connecting", name)
 		}
 		if strings.TrimSpace(server.URL) == "" {
-			v.badf("mcp server %q needs a url -- the declaration is what the person reviews and pastes into opencode.json", name)
+			v.badf("mcp server %q needs a url -- the declaration is what the person reviews and adds to openroutines.yml", name)
 		}
 		if server.Credential != "" {
 			if _, declared := manifest.Credentials[server.Credential]; !declared {

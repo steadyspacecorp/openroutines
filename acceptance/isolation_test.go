@@ -181,7 +181,7 @@ func buildIsolationFixture() (*isolationFixture, error) {
 		return nil, err
 	}
 
-	for _, name := range []string{"Dockerfile", "opencode", "ssh"} {
+	for _, name := range []string{"Dockerfile", "openroutines-harness", "ssh"} {
 		if err := copyFile(filepath.Join(repoRoot, "acceptance", "testdata", "isolation", name), filepath.Join(contextDir, name)); err != nil {
 			return nil, err
 		}
@@ -358,7 +358,7 @@ kill -TERM "$supervisor"
 wait "$supervisor"
 cat /tmp/supervise.out
 if [ -z "${OPENROUTINES_DISABLE_SANDBOX:-}" ] && [ -e /agent/capture-escaped ]; then
-  echo "capture escaped the run sandbox"
+  echo "the model process wrote outside the run sandbox"
   exit 1
 fi
 git -C /agent show knowledge:ledgers/isolation.md

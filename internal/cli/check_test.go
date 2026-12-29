@@ -182,27 +182,45 @@ func TestCheckWarnsOnTimeoutsAboveTheCeiling(t *testing.T) {
 	}
 }
 
-func TestCheckWarnsOnMissingOpencodeJSON(t *testing.T) {
+func TestCheckWarnsOnALeftoverOpencodeJSON(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(checkAgentYAML), 0o644)
 	os.MkdirAll(filepath.Join(dir, "routines"), 0o755)
 
 	out := checkOutput(t, dir)
-	if !strings.Contains(out, "opencode.json is missing") {
-		t.Fatalf("expected a missing-opencode.json warning:\n%s", out)
+	if strings.Contains(out, "opencode.json") {
+		t.Fatalf("an agent without opencode.json must not mention it:\n%s", out)
 	}
 
 	os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}\n"), 0o644)
 	out = checkOutput(t, dir)
-	if strings.Contains(out, "opencode.json is missing") {
-		t.Fatalf("a present opencode.json must not warn:\n%s", out)
+	if !strings.Contains(out, "opencode.json is no longer read") || !strings.Contains(out, "openroutines update") {
+		t.Fatalf("expected a warning pointing at the migration:\n%s", out)
+	}
+}
+
+func TestCheckValidatesMCPGrants(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(checkAgentYAML+"mcp:\n  tracker:\n    url: https://mcp.example.com\n    credential: tracker_token\n"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "routines"), 0o755)
+	write := func(name, frontmatter string) {
+		os.WriteFile(filepath.Join(dir, "routines", name+".md"), []byte("---\nschedule: \"0 9 * * *\"\n"+frontmatter+"---\nwork\n"), 0o644)
+	}
+	write("undefined", "mcp: [nowhere]\n")
+	write("ungranted", "mcp: [tracker]\n")
+
+	out := checkOutput(t, dir)
+	if !strings.Contains(out, `mcp server "nowhere" is not defined in openroutines.yml`) {
+		t.Errorf("an undefined server was not reported:\n%s", out)
+	}
+	if !strings.Contains(out, `authenticates with credential "tracker_token", which this routine does not grant`) {
+		t.Errorf("a server whose credential the routine lacks was not reported:\n%s", out)
 	}
 }
 
 func TestCheckReportsAgentOwnedRoutineOverride(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(checkAgentYAML), 0o644)
-	os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}\n"), 0o644)
 	for path, body := range map[string]string{
 		filepath.Join("routines", "digest.md"):                                         "Agent-owned implementation.",
 		filepath.Join(".openroutines", "plugins", "reporter", "routines", "digest.md"): "Plugin implementation.",
@@ -229,7 +247,6 @@ func TestCheckAllowsTypedTriggerCredential(t *testing.T) {
 	dir := t.TempDir()
 	config := checkAgentYAML + "credentials:\n  gh_key:\n    type: github_app\n    app_id: \"1\"\n"
 	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(config), 0o644)
-	os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}\n"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "routines"), 0o755)
 	os.WriteFile(filepath.Join(dir, "routines", "watch-private.md"), []byte(
 		"---\nschedule: \"0 9 * * *\"\ntrigger:\n  poll: https://api.github.com/repos/example/private/actions/runs\n  credential: gh_key\ncredentials: [gh_key]\n---\nWatch the private repository.\n"), 0o644)
@@ -259,7 +276,6 @@ func TestCheckAllowsTypedTriggerCredential(t *testing.T) {
 func TestCheckSurfacesRetiredEventsKeyWithMapping(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(checkAgentYAML), 0o644)
-	os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}\n"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "routines"), 0o755)
 	os.WriteFile(filepath.Join(dir, "routines", "check-in.md"), []byte(
 		"---\nschedule: \"0 9 * * *\"\nevents: false\n---\nReport.\n"), 0o644)
@@ -273,7 +289,6 @@ func TestCheckSurfacesRetiredEventsKeyWithMapping(t *testing.T) {
 func TestCheckSurfacesRetiredConsumesKeyWithMapping(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(checkAgentYAML), 0o644)
-	os.WriteFile(filepath.Join(dir, "opencode.json"), []byte("{}\n"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "routines"), 0o755)
 	os.WriteFile(filepath.Join(dir, "routines", "check-in.md"), []byte(
 		"---\nschedule: \"0 9 * * *\"\nconsumes: knowledge\n---\nReport.\n"), 0o644)

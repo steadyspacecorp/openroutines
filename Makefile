@@ -10,6 +10,7 @@ MAKEFLAGS += --warn-undefined-variables
 # Build
 build:
 	go build -o bin/openroutines ./cmd/openroutines
+	go build -o bin/openroutines-harness ./cmd/openroutines-harness
 
 # Lint & format
 LINT := golangci-lint run
@@ -64,4 +65,4 @@ release:
 	@bin/release
 
 clean:
-	rm -rf bin/openroutines dist
+	rm -rf bin/openroutines bin/openroutines-harness dist

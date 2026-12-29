@@ -182,7 +182,7 @@ func TestMCPDeclarationLoadsAndSummarizes(t *testing.T) {
 	for _, want := range []string{
 		"mcp: steady",
 		"MCP server to define: steady -- Steady's MCP server (https://example.test/mcp; auth via credential demo_token)",
-		"opencode.json mcp entry",
+		"openroutines.yml mcp entry",
 	} {
 		if !strings.Contains(sum, want) {
 			t.Fatalf("summary missing %q:\n%s", want, sum)

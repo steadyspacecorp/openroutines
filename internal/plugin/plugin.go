@@ -213,7 +213,7 @@ func (p *Plugin) Summary() string {
 		if m.Credential != "" {
 			w("; auth via credential %s", m.Credential)
 		}
-		w(") -- needs an opencode.json mcp entry\n")
+		w(") -- needs an openroutines.yml mcp entry\n")
 	}
 	for _, s := range p.Stubs {
 		w("Ledger stub: %s\n", s)

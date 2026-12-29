@@ -4,7 +4,6 @@ cd agent
 stdin ../configure.in
 exec openroutines configure
 replace-line openroutines.yml repo: 'repo: https://github.com/acme/acceptance-agent'
-cp ../opencode.json opencode.json
 exec openroutines plugin add $REPO/testdata/plugins/reporter --yes
 exec openroutines plugin add $REPO/testdata/plugins/toolkit --yes
 exec openroutines plugin add $REPO/testdata/plugins/watcher --yes
@@ -46,26 +45,7 @@ credentials:
     inject_as: support_desk_token
 variables:
   watch_repos: "acme/docs"
--- opencode.json --
-{
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "skill": {
-      "*": "deny"
-    },
-    "question": "deny"
-  },
-  "provider": {
-    "acceptance_gateway": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "https://gateway.example.invalid/compat" }
-    }
-  },
-  "mcp": {
-    "reporter_feed": {
-      "type": "remote",
-      "url": "https://mcp.example.invalid/feed",
-      "headers": { "Authorization": "Bearer {env:REPORTER_TOKEN}" }
-    }
-  }
-}
+mcp:
+  reporter_feed:
+    url: https://mcp.example.invalid/feed
+    credential: reporter_token

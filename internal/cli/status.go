@@ -62,6 +62,9 @@ func printAgentStatus(dir string, agent *config.Agent) *time.Location {
 	}
 	fmt.Printf("timezone   %s%s\n", orUnset(agent.Timezone), timezoneNote)
 	fmt.Printf("model      %s (default)\n", orUnset(agent.Defaults.Model))
+	if agent.Defaults.Effort != "" {
+		fmt.Printf("effort     %s (default)\n", agent.Defaults.Effort)
+	}
 	if len(agent.Variables) > 0 {
 		names := slices.Sorted(maps.Keys(agent.Variables))
 		fmt.Printf("variables  %s\n", strings.Join(names, ", "))

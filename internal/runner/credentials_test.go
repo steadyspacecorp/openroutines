@@ -137,8 +137,8 @@ func TestResolveCredentialsReleasesDerivedMaterialOnFailure(t *testing.T) {
 
 func TestAuthHintNamesProviderEndpointAndCredential(t *testing.T) {
 	dir := t.TempDir()
-	cfg := `{"provider":{"my_gateway":{"options":{"baseURL":"https://gateway.example.com/v1/compat"}}}}`
-	if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(cfg), 0o644); err != nil {
+	cfg := "name: t\nproviders:\n  my_gateway:\n    base_url: https://gateway.example.com/v1/compat\n"
+	if err := os.WriteFile(filepath.Join(dir, "openroutines.yml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,22 +154,6 @@ func TestAuthHintNamesProviderEndpointAndCredential(t *testing.T) {
 		if !strings.Contains(hint, want) {
 			t.Fatalf("hint missing %q:\n%s", want, hint)
 		}
-	}
-}
-
-func TestAuthFailurePatternMatchesBareStatusText(t *testing.T) {
-	for _, line := range []string{
-		"the model session ended on an error: Unauthorized",
-		"error: unauthorized",
-		"the model session ended on an error: invalid bearer token",
-		"API key is invalid.",
-	} {
-		if !authFailurePattern.MatchString(line) {
-			t.Fatalf("auth pattern should match %q", line)
-		}
-	}
-	if authFailurePattern.MatchString("the reviewer felt unauthorized to approve") {
-		t.Fatal("bare 'unauthorized' outside an error line should not classify as auth failure")
 	}
 }
 
@@ -194,17 +178,6 @@ func TestModelNotFoundHintIncludesCredentialLoadFailure(t *testing.T) {
 	for _, want := range []string{"credentials could not be loaded: locked credential store", "run openroutines check"} {
 		if !strings.Contains(hint, want) {
 			t.Fatalf("credential-load hint lacks %q: %s", want, hint)
-		}
-	}
-}
-
-func TestModelNotFoundClassificationIsSpecific(t *testing.T) {
-	if !isModelNotFound("ProviderModelNotFoundError: anthropic/claude-x") {
-		t.Fatal("ProviderModelNotFoundError was not classified")
-	}
-	for _, failure := range []string{"unknown model response shape", "model not found in cache"} {
-		if isModelNotFound(failure) {
-			t.Fatalf("unrelated failure was classified as a provider model error: %q", failure)
 		}
 	}
 }
