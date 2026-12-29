@@ -33,10 +33,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Write version file
-        # Newest release, not releases/latest: while every tag is a
-        # prerelease, GitHub has no "latest" to point at.
+        # The newest stable release: a prerelease is installed only by
+        # pinning OPENROUTINES_VERSION to it.
         run: |
-          version=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          version=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')
           test -n "$version"
           echo "$version" > version.txt
       - uses: actions/configure-pages@v6
