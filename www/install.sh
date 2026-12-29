@@ -47,9 +47,14 @@ curl -fsSLO "$RELEASE_URL/checksums.txt" || fail "Could not download $RELEASE_UR
 
 # Two programs, released together and installed side by side: openroutines,
 # and openroutines-harness, the model process it starts for each run.
+# Releases before the harness existed publish only the first, and agents
+# pinned to one of them still install through this script.
 mkdir -p "$INSTALL_DIR"
 for NAME in openroutines openroutines-harness; do
   BINARY="${NAME}_${VERSION}_${OS}_${ARCH}"
+  if [ "$NAME" = openroutines-harness ] && ! awk -v f="$BINARY" '$2 == f { found = 1 } END { exit !found }' checksums.txt; then
+    continue
+  fi
   curl -fsSLO "$RELEASE_URL/$BINARY" || fail "Could not download $RELEASE_URL/$BINARY."
 
   EXPECTED=$(awk -v f="$BINARY" '$2 == f { print $1; exit }' checksums.txt)

@@ -43,8 +43,8 @@ checksum:
 
 release:
   prerelease: auto
-  # No release is marked latest while every tag is a prerelease; pages.yml
-  # derives version.txt from the newest release, not releases/latest.
+  # A prerelease is never marked latest, and pages.yml keeps version.txt on
+  # the newest stable release.
   make_latest: "{{ if .Prerelease }}false{{ else }}true{{ end }}"
   # Let a re-run recover a release that failed mid-upload; without this,
   # already-uploaded assets make the retry fail as unrecoverable.

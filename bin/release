@@ -17,37 +17,46 @@ fail() { gum log --level error "$@"; exit 1; }
 
 cd "$(git rev-parse --show-toplevel)"
 
-# Require a clean main in sync with origin; release.yml only tags commits on main.
+# A stable release comes from main. A prerelease may come from any pushed
+# branch, so work can run for real before it merges; release.yml enforces
+# the same rule.
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
-[ "$BRANCH" = "main" ] || fail "Must be on main (currently on $BRANCH)."
+[ "$BRANCH" != "HEAD" ] || fail "Must be on a branch."
 [ -z "$(git status --porcelain)" ] || fail "Working tree is not clean."
 
-# Newest release, not releases/latest: while every tag is a prerelease,
-# GitHub has no "latest" to point at.
-CURRENT_VERSION=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
 gum spin --title "Checking origin…" -- \
-  git fetch --no-tags origin main "refs/tags/$CURRENT_VERSION:refs/tags/$CURRENT_VERSION" ||
-  fail "Could not fetch from origin."
+  git fetch --no-tags origin "$BRANCH" "refs/tags/v*:refs/tags/v*" ||
+  fail "Could not fetch $BRANCH and release tags from origin."
 
 LOCAL_SHA=$(git rev-parse HEAD)
-REMOTE_SHA=$(git rev-parse origin/main)
+REMOTE_SHA=$(git rev-parse "origin/$BRANCH")
 [ "$LOCAL_SHA" = "$REMOTE_SHA" ] ||
-  fail "Local main (${LOCAL_SHA:0:7}) is out of sync with origin (${REMOTE_SHA:0:7})."
+  fail "Local $BRANCH (${LOCAL_SHA:0:7}) is out of sync with origin (${REMOTE_SHA:0:7})."
+
+# The newest release this branch contains, not the newest overall: a beta
+# cut from another branch must not become the base for main's next version.
+CURRENT_VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*') ||
+  fail "No release tag is reachable from $BRANCH."
 
 BASE="${CURRENT_VERSION#v}"
-if [[ "$BASE" == *-alpha.* ]]; then
-  STABLE="${BASE%%-*}"
-  N="${BASE##*-alpha.}"
-  CHOICE=$(gum choose --header "Bump version to" \
-    "v$STABLE-alpha.$((N + 1))   (next prerelease)" \
-    "v$STABLE   (promote to stable)") || fail "Aborted."
+if [[ "$BASE" =~ ^([0-9.]+)-([a-z]+)\.([0-9]+)$ ]]; then
+  STABLE="${BASH_REMATCH[1]}"
+  LABEL="${BASH_REMATCH[2]}"
+  N="${BASH_REMATCH[3]}"
+  CHOICES=("v$STABLE-$LABEL.$((N + 1))   (next prerelease)")
+  [ "$BRANCH" != "main" ] || CHOICES+=("v$STABLE   (promote to stable)")
 else
   IFS=. read -r MAJOR MINOR PATCH <<<"$BASE"
-  CHOICE=$(gum choose --header "Bump version to" \
-    "v$MAJOR.$MINOR.$((PATCH + 1))   (patch)" \
-    "v$MAJOR.$((MINOR + 1)).0   (minor)" \
-    "v$((MAJOR + 1)).0.0   (major)") || fail "Aborted."
+  CHOICES=("v$MAJOR.$((MINOR + 1)).0-beta.1   (beta of the next minor; installed only by pinning it)")
+  [ "$BRANCH" != "main" ] || CHOICES=(
+    "v$MAJOR.$MINOR.$((PATCH + 1))   (patch)"
+    "v$MAJOR.$((MINOR + 1)).0   (minor)"
+    "v$((MAJOR + 1)).0.0   (major)"
+    "${CHOICES[@]}"
+  )
 fi
+[ "$BRANCH" = "main" ] || warn "On $BRANCH, not main: only a prerelease can be cut from here."
+CHOICE=$(gum choose --header "Bump version to" "${CHOICES[@]}") || fail "Aborted."
 NEW_VERSION="${CHOICE%% *}"
 git rev-parse -q --verify "refs/tags/$NEW_VERSION" >/dev/null && fail "Tag $NEW_VERSION already exists."
 
